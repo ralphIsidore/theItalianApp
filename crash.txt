@@ -1,0 +1,357 @@
+--------- beginning of main
+12-19 18:32:00.362  3194  3194 E PriorityManager: Package not found after onPackageModified: com.google.android.apps.googleassistant
+12-19 18:32:00.362  3194  3194 E PriorityManager: android.content.pm.PackageManager$NameNotFoundException: com.google.android.apps.googleassistant
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.app.ApplicationPackageManager.getPackageInfoAsUser(ApplicationPackageManager.java:333)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.app.ApplicationPackageManager.getPackageInfoAsUser(ApplicationPackageManager.java:321)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.server.npumanager.PriorityManager$NpuPackageMonitor.onPackageModified(PriorityManager.java:439)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.content.PackageMonitor.doHandlePackageEvent(PackageMonitor.java:543)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.content.PackageMonitor.lambda$postHandlePackageEvent$0(PackageMonitor.java:449)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.content.PackageMonitor.$r8$lambda$bSKEInwdT6Kd7GAyzMZPsXTTqeQ(PackageMonitor.java:0)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.content.PackageMonitor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.os.Handler.handleCallback(Handler.java:1095)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.os.Handler.dispatchMessage(Handler.java:125)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.os.Looper.loopOnce(Looper.java:321)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at android.os.Looper.loop(Looper.java:422)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.server.SystemServer.main(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:910)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at java.lang.reflect.Method.invoke(Native Method)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:635)
+12-19 18:32:00.362  3194  3194 E PriorityManager: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:960)
+12-19 18:32:00.382  3194  5656 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms.supervision, role: android.app.role.SYSTEM_SUPERVISION, user: 0
+12-19 18:32:00.384  3194  5656 E RoleControllerServiceImpl: Default/fallback role holder package doesn't qualify for the role, package: com.google.android.gms, role: android.app.role.SYSTEM_CALL_STREAMING, user: 0
+12-19 18:32:00.392  9250  9250 E FASModelGlobal: insert : already has : com.google.android.apps.googleassistant / 10264
+12-19 18:32:00.397  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+12-19 18:32:00.403  3194  5656 E ApduServiceInfo: Not adding <aid-group> with empty or invalid AIDs
+12-19 18:32:00.577 10273 10342 E SLPASVC : deleteSentNotificationsFromEuicc                                                                    [at com.samsung.euicc.util.NotificationUtils.deleteSentNotificationsFromEuicc(NotificationUtils.java:141)]
+12-19 18:32:00.579  2257  2286 E BatteryDump: !@new_battery_dump : 4133,1878,1925,3331,61,330,313,398,330,0,350,398,0,Charging,NO_CHARGING,Normal,Good,PDIC,0,Normal,0,0,9260,0x8000,0x10020000,0x0,0,0,0000,0000,ffff0700,0,0,0,0,916,4004,6139,990,0,
+12-19 18:32:00.580  3194  8987 E AppSearchAppIndxrImpl: Certificate not found for package: org.chromium.webapk.af8e289b0c88285db_v2
+12-19 18:32:00.580  3194  8987 E AppSearchAppIndxrImpl: Certificate not found for package: org.chromium.webapk.acaff66931ce96840_v2
+12-19 18:32:00.580  3194  8987 E AppSearchAppIndxrImpl: Certificate not found for package: org.chromium.webapk.a0a0b050cd416f403_v2
+12-19 18:32:00.581  3194  8987 E AppSearchAppIndxrImpl: Certificate not found for package: org.chromium.webapk.aab6562b4143a7c8c_v2
+12-19 18:32:00.581 10273 10342 E SLPASVC : ListToRemove table is null                                                                          [at com.samsung.euicc.util.NotificationUtils.deleteSentNotificationsFromEuicc(NotificationUtils.java:149)]
+12-19 18:32:00.589  5635  5672 E ShellTransitions: Got transitionAborted for non-pending transition android.os.BinderProxy@6260d1d. expecting one of []
+12-19 18:32:00.596  3194  8983 E AppSearchIcing: document-validator.cc:88: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.af8e289b0c88285db_v2' not found Error while validating document (android$apps-db/apps, org.chromium.webapk.af8e289b0c88285db_v2)
+12-19 18:32:00.596  3194  8983 E AppSearchIcing: document-validator.cc:88: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.acaff66931ce96840_v2' not found Error while validating document (android$apps-db/apps, org.chromium.webapk.acaff66931ce96840_v2)
+12-19 18:32:00.596  3194  8983 E AppSearchIcing: document-validator.cc:88: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.a0a0b050cd416f403_v2' not found Error while validating document (android$apps-db/apps, org.chromium.webapk.a0a0b050cd416f403_v2)
+12-19 18:32:00.596  3194  8983 E AppSearchIcing: document-validator.cc:88: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.aab6562b4143a7c8c_v2' not found Error while validating document (android$apps-db/apps, org.chromium.webapk.aab6562b4143a7c8c_v2)
+12-19 18:32:00.596  3194  8987 E AppSearchAppIndxrHlp: Ran into error while indexing apps: [FAILURE(6)]: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.af8e289b0c88285db_v2' not found
+12-19 18:32:00.596  3194  8987 E AppSearchAppIndxrHlp: Ran into error while indexing apps: [FAILURE(6)]: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.a0a0b050cd416f403_v2' not found
+12-19 18:32:00.596  3194  8987 E AppSearchAppIndxrHlp: Ran into error while indexing apps: [FAILURE(6)]: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.acaff66931ce96840_v2' not found
+12-19 18:32:00.596  3194  8987 E AppSearchAppIndxrHlp: Ran into error while indexing apps: [FAILURE(6)]: Schema type config 'android$apps-db/builtin:MobileApplication-org.chromium.webapk.aab6562b4143a7c8c_v2' not found
+12-19 18:32:00.626  2313  2313 E SurfaceFlinger: trackPendingFrame: Invalid present fence
+12-19 18:32:00.643 10273 10342 E SLPASVC : Notification List is null!!                                                                         [at com.samsung.euicc.util.NotificationUtils.addNotificationsToSendDB(NotificationUtils.java:208)]
+12-19 18:32:00.644 10273 10342 E SLPASVC : not blocking request: ListProfileRequest                                                            [at com.samsung.euicc.lpaService.gsma.phase2.state.Idle.handleMessage(Idle.java:102)]
+12-19 18:32:00.719 10273 10273 E LPAPSH  : handler exist                                                                                       [at com.samsung.euicc.push.SMDSService.createHandler(SMDSService.java:329)]
+12-19 18:32:00.720 10273 10386 E LPAPSH  : token already updated                                                                               [at com.samsung.euicc.push.SMDSService.handleSmdsRegisterEidToken(SMDSService.java:270)]
+12-19 18:32:00.743 10273 10328 E LpaConnector: com.samsung.euicc.lib.message.ListProfileInfo@f89e3f8 is not handled                                [at com.samsung.euicc.internal.lib.lpa.LpaConnector$RxHandler.handleMessage(LpaConnector$RxHandler.java:416)]
+12-19 18:32:00.747 10273 10345 E SLPASVC : not blocking request: ListProfileRequest                                                            [at com.samsung.euicc.lpaService.gsma.phase2.state.Idle.handleMessage(Idle.java:102)]
+12-19 18:32:00.880  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key aod_content_type val = -1
+12-19 18:32:01.079  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key aod_content_type val = -1
+12-19 18:32:01.093  2782  2782 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.093  2782  2782 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.110  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key aod_content_type val = -1
+12-19 18:32:01.110  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+12-19 18:32:01.110  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key SELECTED_THEME_CLOCK_TYPE val = 50004
+12-19 18:32:01.112  5635  5635 E NotifRow: Magnetic state changed from IDLE to IDLE on a null swiped listener, or the logging key of the listener is null
+12-19 18:32:01.112  6083 11449 E id.app.launcher: Invalid resource ID 0x00000000.
+12-19 18:32:01.112  6083 11449 E AppIconSolution: app icon package doesn't have 'liveicon_from_theme', pkg : com.sec.android.app.clockpackage
+12-19 18:32:01.117 27790  3801 E fb4a.msys: E[N MQTT]onConnectError(636)=>Connect Error: folly::AsyncSocketException: AsyncSocketException: connect failed, type = Socket not open, errno = 103 (Software caused connection abort)
+12-19 18:32:01.133  5635  5635 E NotifRow: Magnetic state changed from IDLE to IDLE on a null swiped listener, or the logging key of the listener is null
+12-19 18:32:01.136  3194  3194 E PocketModeEvent: ACTION_SCREEN_ON(by 1)
+12-19 18:32:01.141  5751  6007 E NxpGenExtn: Run: Received NCI_HAL_TML_WRITE_MSG
+12-19 18:32:01.142  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+12-19 18:32:01.142  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+12-19 18:32:01.143  5635  5635 E KeyguardThemeDigitalClockView_LOCK_SCREEN_50009@404: setClockTextBlur : getPaletteItem() null /  false
+12-19 18:32:01.143  2194  5422 E libprotobuf-native: [libprotobuf ERROR external/protobuf/src/google/protobuf/message_lite.cc:133] Can't parse message of type "sns_std_sensor_event" because it is missing required fields: (cannot determine missing fields for lite message)
+12-19 18:32:01.144  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+--------- beginning of system
+12-19 18:32:01.148  3194  6252 E AppOps  : attributionTag AutoHotspot not declared in manifest of android
+12-19 18:32:01.154  2194  2194 E sensors-hal: flush:379, invalid flush request, active=0, oneshot=0
+12-19 18:32:01.156  3194  6252 E AppOps  : attributionTag AutoHotspot not declared in manifest of android
+12-19 18:32:01.164  5751 20685 E NxpGenExtn: NxpNTag::handleVendorNciRspNtf RF Discovery with Full poll+Listen in screen on
+12-19 18:32:01.164  5751 20685 E NxpGenExtn: NxpNTag::handleVendorNciRspNtf Failed to trigger RF discovery
+12-19 18:32:01.167  5751  6007 E NxpGenExtn: Run: Received NCI_HAL_TML_WRITE_MSG
+12-19 18:32:01.174  3194  5197 E SemContext.CaeProvider: setAttribute() : attribute is null!
+12-19 18:32:01.174  3194  5197 E PocketMotionManager: register activity tracker
+12-19 18:32:01.174  2782  3147 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.175  2782  3149 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.175  2782  2782 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.175  2782  2782 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.179  3194  5209 E WifiScanningService: Failed to unregister death recipient! com.android.server.wifi.scanner.WifiScanningServiceImpl$InternalListener@b12ef6e
+12-19 18:32:01.179  2782  3149 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.180  2782  3148 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.183  2782 10022 E QcSensorControl: BAuthDeviceWaitInt sys call failed : 4
+12-19 18:32:01.183  2782 10022 E vendor.samsung.hardware.biometrics.fingerprint-service: cosi
+12-19 18:32:01.183  2782 10022 E bauth_FPBAuthService: BAUTH_OP_CODE_WAIT_INTERRUPT BAuthDeviceWaitInt Error 
+12-19 18:32:01.183  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.183  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.185  2782  5390 E QcSensorControl: BAuthDeviceWaitIPC sys call failed : 4
+12-19 18:32:01.187 27790 28135 E fb4a.msys: E[N mns:DGWClient]onResolverSuccess(519)=>Cache refresh succeeded with system DNS resolver. IP count: 1
+12-19 18:32:01.191  2782  3150 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.191  2782  3150 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.191  2782 10022 E bauth_FPBAuthService: check_cancel_flag BAuthDeviceEnableInt Enable Error : -1
+12-19 18:32:01.192  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.192  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.196  2782  3150 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.197  2782  3147 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.197  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.197  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.199  3194  5197 E PocketMotionManager: request activity tracker
+12-19 18:32:01.200  2313  2313 E SurfaceFlinger: alpha changed 1.000 -> 0.000 - VRI-GoogleDiscoverWindow$_4916#305495
+12-19 18:32:01.204  2782  3150 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.204  2313  4698 E NativeCustomFrequencyManager: [NativeCFMS] BpCustomFrequencyManager::acquire()
+12-19 18:32:01.204  2782  3149 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.204  2782 10022 E bauth_TLC_Communicator: return value on tz_rsp from qsapp is wrong : 30
+12-19 18:32:01.204  2782 10022 E bauth_FPBAuthService: uqc failed 30
+12-19 18:32:01.205  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.205  2782 10022 E QSEECOMPAT: invalid fd:0
+12-19 18:32:01.206  3194  5197 E PocketModeEvent: MSG_TYPE_START_SENSING
+12-19 18:32:01.212  2782  3147 E SmcInvoke_MinkDescriptor: mem obj with id :18 not found in list
+12-19 18:32:01.213  3194  3194 E PocketMotionManager: activity tracker 1, 2
+12-19 18:32:01.213  2782  3149 E SmcInvoke_MinkDescriptor: mem obj with id :19 not found in list
+12-19 18:32:01.213  2194  5422 E libprotobuf-native: [libprotobuf ERROR external/protobuf/src/google/protobuf/message_lite.cc:133] Can't parse message of type "sns_std_sensor_event" because it is missing required fields: (cannot determine missing fields for lite message)
+12-19 18:32:01.227  5635  5672 E ShellTransitions: Got transitionAborted for non-pending transition android.os.BinderProxy@ff569d5. expecting one of []
+12-19 18:32:01.245  3194  3194 E PocketMotionManager: activity tracker 1, 2
+12-19 18:32:01.248  3194  3522 E DreamController: Dream activity is null.
+12-19 18:32:01.250  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key aod_content_type val = -1
+12-19 18:32:01.250  5635  5635 E AbsSettings: refreshInner: refreshedSettingsDBItem key enabled_complication_widgets_id_list val = 
+12-19 18:32:01.252  5679  5679 E SatelliteController: registerForSatelliteModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.252  5679  5679 E SatelliteController: unregisterForModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.273  5679  5679 E SatelliteController: registerForSatelliteModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.273  5679  5679 E SatelliteController: unregisterForModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.275 27790 27790 E fb4a.Execution: Redirecting MSYS Execution scheduling from the UI thread to a custom executor
+12-19 18:32:01.276 27790 27790 E fb4a.Execution: Redirecting MSYS Execution scheduling from the UI thread to a custom executor
+12-19 18:32:01.294 27790 27790 E fb4a.Execution: Redirecting MSYS Execution scheduling from the UI thread to a custom executor
+12-19 18:32:01.295  5679  5679 E SatelliteController: registerForSatelliteModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.295  5679  5679 E SatelliteController: unregisterForModemStateChanged: mSatelliteSessionController is not initialized yet
+12-19 18:32:01.300 27790  4049 E fb4a.msys: E[C mem.context]_LogNetworkStateUpdate(8180)=>[Critical] network_state/prev/2/new/1/source/1
+12-19 18:32:01.302 27790  4049 E fb4a.msys: E[C MEMConnectionManager]_NetworkConnectedConnectionEventHandler(1607)=>[Debug] Start _NetworkConnectedConnectionEventHandler.
+12-19 18:32:01.306 27790  4049 E fb4a.msys: E[C MEMConnectionManager]_NetworkConnectedConnectionEventHandler(1617)=>[Debug] End _NetworkConnectedConnectionEventHandler.
+12-19 18:32:01.307 27790  3793 E fb4a.msys: E[C MEMConnectionManager]__ConnectIfNeededOnNetworkContextAsyncImpl(1294)=>[Critical] Call WCCConnectionConnect with event id: 4
+12-19 18:32:01.307  3194  6098 E WindowManager: win=Window{64fb06d u0 NotificationShade} destroySurfaces: appStopped=true cleanupOnResume=false win.mWindowRemovalAllowed=false win.mRemoveOnExit=false win.mViewVisibility=4 caller=com.android.server.wm.WindowManagerService.tryStartExitingAnimation:204 com.android.server.wm.WindowManagerService.relayoutWindow:1263 com.android.server.wm.Session.relayout:29 com.android.server.wm.Session.relayoutAsync2:16 android.view.IWindowSession$Stub.onTransact:918 com.android.server.wm.Session.onTransact:0 android.os.Binder.execTransactInternal:1405 
+12-19 18:32:01.307 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMEmitStateChange(3370)=>[INFO] connection/new_state/connecting [connection_id=739119032, wcc_source=0, wcc_reason=0]
+12-19 18:32:01.307 27790  3793 E fb4a.msys: E[C MEMConnectionManager]_MEMConnectionManagerStateChangeHandler(645)=>[Critical] MEMConnectionState updated to ID: 1 with connectionId: 739119032
+12-19 18:32:01.316 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMDoConnectWithAuthKeys(1631)=>[INFO] connection/connect/start/[host=chat-e2ee-mini.facebook.com port=5222]/[57.145.0.8:5222]/socketAddressCount=1
+12-19 18:32:01.316 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2273)=>[INFO] connection/xmpp/lifecycle_event/will-connect
+12-19 18:32:01.316 27790  3793 E fb4a.msys: E[A WA]WCCHandshakeCreate(191)=>handshake/create, pq mode:0
+12-19 18:32:01.317 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2281)=>[INFO] connection/xmpp/lifecycle_event/did-connect, [0.0011s]
+12-19 18:32:01.319 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2281)=>[INFO] connection/xmpp/lifecycle_event/did-send-initial-payload, [0.0013s]
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_SEMCONTEXT - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_BROADCAST_PSM - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_BROADCAST_WALLPAPER - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_FOLD_STATE - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_BROADCAST_ROAMING - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_WEATHER_INFO_ENABLED - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_BROADCAST_OMC - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_CLOCK_ITEM_FLOW - no registered monitor
+12-19 18:32:01.319  5635  5635 E AOD_CONFIG@AODConfigurationController: Skipping unregisterMonitor MONITOR_SECURE_LOCK_DEVICE - no registered monitor
+12-19 18:32:01.321  5635  5635 E MODManager: hideSubUIChargingInfo skip because mAODChargingInfoSubUiPresenter is null
+12-19 18:32:01.325 23073 10037 E LoadedApk: Exception : java.lang.NullPointerException: Attempt to invoke virtual method 'boolean android.os.Looper.isPerfLogEnable()' on a null object reference
+12-19 18:32:01.337 23073 10241 E LoadedApk: Exception : java.lang.NullPointerException: Attempt to invoke virtual method 'boolean android.os.Looper.isPerfLogEnable()' on a null object reference
+12-19 18:32:01.352  5704  6911 E BluetoothUtil: Need ACCESS_FINE_LOCATION permission for AttributionSource { uid = 1002, packageName = com.android.bluetooth, attributionTag = null, token = android.os.Binder@a79883b, deviceId = 0, next = AttributionSource { uid = 5006, packageName = com.samsung.android.beaconmanager, attributionTag = null, token = android.os.BinderProxy@d591f5a, deviceId = 0, next = null } }
+12-19 18:32:01.355  5704  6911 E BluetoothUtil: Need ACCESS_FINE_LOCATION permission for AttributionSource { uid = 1002, packageName = com.android.bluetooth, attributionTag = null, token = android.os.Binder@a79883b, deviceId = 0, next = AttributionSource { uid = 5006, packageName = com.samsung.android.beaconmanager, attributionTag = null, token = android.os.BinderProxy@d591f5a, deviceId = 0, next = null } }
+12-19 18:32:01.374 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2281)=>[INFO] connection/xmpp/lifecycle_event/will-handshake, [0.0551s]
+12-19 18:32:01.376 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2281)=>[INFO] connection/xmpp/lifecycle_event/did-handshake, [0.0016s]
+12-19 18:32:01.385 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMReceiveHandler(2467)=>[INFO] connection/receive/login-success
+12-19 18:32:01.385 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMEmitStateChange(3370)=>[INFO] connection/new_state/connected [connection_id=739119032, wcc_source=0, wcc_reason=0]
+12-19 18:32:01.385 27790  3793 E fb4a.msys: E[C MEMConnectionManager]_MEMConnectionManagerStateChangeHandler(645)=>[Critical] MEMConnectionState updated to ID: 2 with connectionId: 739119032
+12-19 18:32:01.393 27790  4049 E fb4a.msys: E[C mem.context]_NetworkStateChangedCallbackOnExecutionContext(8296)=>[INFO]skip the network state change source=4
+12-19 18:32:01.482  8753  8753 E BluetoothLeAdvertiser: Callback not registered or already removed
+12-19 18:32:01.579  2194  5422 E sensors-hal: handle_sns_client_event:71, num_items=17 exceeds SENSORS_HAL_MAX_DATA_LEN=16
+12-19 18:32:01.646  3194  6252 E SemWifiApSmartBleScanner: mGuidScanFilterBluetoothLeScanFilter[mDeviceName=null, mDeviceAddress=null, mUuid=null, mUuidMask=null, mServiceSolicitationUuid=null, mServiceSolicitationUuidMask=null, mServiceDataUuid=null, mServiceData=null, mServiceDataMask=null, mManufacturerId=117, mManufacturerData=[1, 18, 5, 52, 12, -113, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], mManufacturerDataMask=[0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], mAdvertisingDataType=-1, mAdvertisingData=null, mAdvertisingDataMask=null, mTransportBlockFilter=null, mIrk=0]
+12-19 18:32:01.648  3194  6252 E AppOps  : attributionTag AutoHotspot not declared in manifest of android
+12-19 18:32:01.656  3194  6374 E AppOps  : attributionTag AutoHotspot not declared in manifest of android
+12-19 18:32:01.743  2194  5422 E sensors-hal: handle_sns_client_event:71, num_items=17 exceeds SENSORS_HAL_MAX_DATA_LEN=16
+12-19 18:32:01.904  3194  3194 E PocketModeEvent: Acc, AT is unregister by condition 2, 0
+12-19 18:32:01.904  3194  5197 E PocketModeEvent: MSG_TYPE_STOP_SENSING
+12-19 18:32:01.904  3194  5197 E PocketModeEvent: unregisterSensor L : -1 P : 0
+12-19 18:32:01.917  3194  3194 E PocketMotionManager: unregister activity tracker
+12-19 18:32:01.917  3194  5197 E SemContextService:     .unregisterCallback() : This listener was not registered 
+12-19 18:32:01.917  3194  5197 E PocketMotionManager: unregister activity tracker
+12-19 18:32:02.299  2194  5191 E sensors-hal: handle_sns_client_event:78, slocationcore_event: msgid:1025
+12-19 18:32:02.314  2236  2289 E ANDR-PERF-UTIL: ANDR-PERF-UTIL: change_node_val() 319: Failed to update node /sys/class/kgsl/kgsl/proc/7178/state with value background
+12-19 18:32:02.314  2236  2289 E ANDR-PERF-OPTSHANDLER: ANDR-PERF-OPTSHANDLER: gpu_is_app_bg() 3630: Failed to update /sys/class/kgsl/kgsl/proc/7178/state with background return value -1
+12-19 18:32:02.314  2236  2289 E ANDR-PERF-RESOURCEQS: ANDR-PERF-RESOURCEQS: AddAndApply() 167: Failed to apply optimization [10, 9]
+12-19 18:32:02.453  6369 10496 E pageboostd: alp start : app comexampleTheItalianApp
+12-19 18:32:02.454  6369 10496 E pageboostd: comexampleTheItalianApp, amt 0 scnt 0 fcnt 0
+12-19 18:32:02.454  6369 10496 E pageboostd: comexampleTheItalianApp, amt 0 scnt 0 fcnt 0
+12-19 18:32:02.454  6369 10496 E pageboostd: alp end : app comexampleTheItalianApp data_amount 0
+12-19 18:32:02.476  5635  5706 E ConsumerBase: [ImageReader-450x450f1u2816m2-5635-1512] abandonLocked: ConsumerBase is abandoned!
+12-19 18:32:02.487  3194  6374 E ASKSManager: There is no information in infolist.
+12-19 18:32:02.503  6369  6369 E pageboostd: Received HALT command code 2
+12-19 18:32:02.514  2313  2313 E SurfaceFlinger: alpha changed 1.000 -> 0.000 - Surface(name=Task=89266#305507)/@0xa73657c_transition-leash#305513
+12-19 18:32:02.523  3194  7282 E TransitionChain: Can't collect into a chain with no transition
+12-19 18:32:02.564  2313  2313 E SurfaceFlinger: alpha changed 0.000 -> 0.792 - Surface(name=Task=89266#305507)/@0xa73657c_transition-leash#305513
+12-19 18:32:02.597  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+--------- beginning of crash
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: FATAL EXCEPTION: main
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: Process: com.example.TheItalianApp, PID: 10503
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: java.lang.UnsatisfiedLinkError: dlopen failed: library "libc++_shared.so" not found: needed by /data/app/~~ORjbnCKLtOews800qmJwAA==/com.example.TheItalianApp-BSagnLdHLUFY4OnWiVUqIg==/lib/arm64/libmain.so in namespace clns-9
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1109)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1032)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at java.lang.System.loadLibrary(System.java:1764)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at dev.dioxus.main.WryActivity.<clinit>(WryActivity.kt:121)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at java.lang.Class.newInstance(Native Method)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateActivity(AppComponentFactory.java:99)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateActivity(CoreComponentFactory.java:44)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.Instrumentation.newActivity(Instrumentation.java:1463)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4993)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:5377)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:224)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem(TransactionExecutor.java:133)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.executeTransactionItems(TransactionExecutor.java:103)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:80)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:3366)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.os.Handler.dispatchMessageImpl(Handler.java:142)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:125)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:321)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:422)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10616)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:635)
+12-19 18:32:02.645 10503 10503 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:982)
+12-19 18:32:02.647 10503 10542 E Adreno-AppProfiles: QSPM AIDL service doesn't exist
+12-19 18:32:02.654  9099 31912 E [AirCmd]_MediaControlStateMonitor: getActiveNotificationPackageName : notification service monitor is null
+12-19 18:32:02.707  9099  9129 E [AirCmd]_MediaControlStateMonitor: getActiveNotificationPackageName : notification service monitor is null
+12-19 18:32:02.718  2313  4698 E NativeCustomFrequencyManager: [NativeCFMS] BpCustomFrequencyManager::acquire()
+12-19 18:32:02.930  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.016351, clamping
+12-19 18:32:02.947  2313  2313 E SurfaceFlinger: alpha changed 0.022 -> 0.000 - Surface(name=Task=89266#305507)/@0xa73657c_transition-leash#305513
+12-19 18:32:02.947  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.036408, clamping
+12-19 18:32:02.964  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.047444, clamping
+12-19 18:32:02.981  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.050337, clamping
+12-19 18:32:02.997  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.047039, clamping
+12-19 18:32:03.014  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.039996, clamping
+12-19 18:32:03.031  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.029476, clamping
+12-19 18:32:03.047  6083  6083 E SurfaceComposerClient: SurfaceComposerClient::Transaction::setAlpha: invalid alpha -0.015591, clamping
+12-19 18:32:03.069  3194  8585 E WindowOrganizerController: Attempting to externally change a non-organized container: Task{59bfc24 #89266 type=standard A=10527:com.example.TheItalianApp}={handlePackageUpdate:false,} playercount=2 taskorg=android.window.ITaskOrganizer$Stub$Proxy@8e1c6ce
+12-19 18:32:03.100  3194  5429 E ConsumerBase: [ImageReader-1080x2340f1m1-3194-8343] abandonLocked: ConsumerBase is abandoned!
+12-19 18:32:03.609  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:03.707  9250  9413 E FASModelGlobal: verify getPackageInfo exception for com.securefolder.safefiles.photovault.safefolder : android.content.pm.PackageManager$NameNotFoundException: com.securefolder.safefiles.photovault.safefolder
+12-19 18:32:03.767  9250  9413 E FASModelGlobal: verify getPackageInfo exception for net.typeblog.shelter : android.content.pm.PackageManager$NameNotFoundException: net.typeblog.shelter
+12-19 18:32:04.286  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723124286 lastDateWindow=1797663981000
+12-19 18:32:04.639  2236  2289 E ANDR-PERF-UTIL: ANDR-PERF-UTIL: change_node_val() 319: Failed to update node /proc/sys/walt/sched_per_task_boost with value 10503 0
+12-19 18:32:04.639  2236  2289 E ANDR-PERF-OPTSHANDLER: ANDR-PERF-OPTSHANDLER: sched_reset_task_boost() 3579: can't reset task 10503
+12-19 18:32:04.639  2236  2289 E ANDR-PERF-RESOURCEQS: ANDR-PERF-RESOURCEQS: RemoveAndApply() 380: Failed to reset optimization [3, 32]
+12-19 18:32:05.127  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:05.532  3194  8585 E ActivityManager: Sending non-protected broadcast com.sec.android.intent.action.APP_HQM_SEND_REQ from system 9176:com.sec.android.diagmonagent/1000 pkg com.sec.android.diagmonagent
+12-19 18:32:05.532  3194  8585 E ActivityManager: java.lang.Throwable
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at com.android.server.am.BroadcastController.checkBroadcastFromSystem(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:251)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at com.android.server.am.BroadcastController.broadcastIntentLockedTraced(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:4131)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at com.android.server.am.BroadcastController.broadcastIntentLocked(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:222)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at com.android.server.am.ActivityManagerService.broadcastIntentWithFeature(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:111)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at android.app.IActivityManager$Stub.onTransact$broadcastIntentWithFeature$(IActivityManager.java:12675)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at android.app.IActivityManager$Stub.onTransact(IActivityManager.java:3281)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at com.android.server.am.ActivityManagerService.onTransact(qb/116611955 ec80c41cc056115cfe6117ff39c10603b859374e1c6ac46a110eaba46311f15b:453)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at android.os.Binder.execTransactInternal(Binder.java:1405)
+12-19 18:32:05.532  3194  8585 E ActivityManager: 	at android.os.Binder.execTransact(Binder.java:1359)
+12-19 18:32:06.015  3194 14426 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+12-19 18:32:06.468 27790  3801 E fb4a.msys: E[N MQTT]readErr(155)=>TCPStreamTransport readErr
+12-19 18:32:06.469 27790  3801 E fb4a.msys: E[N MQTT]onReadError(729)=>Read Error: AsyncSocketException: recv() failed (peer=57.145.0.144:443), type = Internal error, errno = 103 (Software caused connection abort)
+12-19 18:32:06.477 27790 27790 E fb4a.Execution: Redirecting MSYS Execution scheduling from the UI thread to a custom executor
+12-19 18:32:06.483 27790 27790 E fb4a.Execution: Redirecting MSYS Execution scheduling from the UI thread to a custom executor
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[N WA]_WCCXMPPStreamDisconnectHandler(347)=>xmpp/disconnect - WCIStreamStateErrorCode: 2, domain: WCIStreamState, subdomain: MCCWDGWStream: Error Domain=WCIStreamState Code=2 UserInfo=0x1883be80c0 {MCFErrorDirectUnderlyingErrorKey=0xb4000072486c3910 "Error Domain=MCCWDGWStream Code=0 UserInfo=0x1883be8080 {MCFErrorDirectLocalizedFailureReasonKey=TRANSPORT_FAILURE:Error Domain=MNSSecureTCP Code=0 UserInfo=0x1883be7080 {MCFErrorDirectLocalizedFailureReasonKey=fizzy_client_read(): I/O Error (-0x0002) - Software caused connection abort}|tls_waiting_for_server|tls_server_responded}"}
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMLifecycleEventHandler(2281)=>[INFO] connection/xmpp/lifecycle_event/not-connected, [5.1091s]
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[N WA]_WCCXMPPStreamDoDisconnect(1361)=>xmpp/disconnect - flags: 256
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMDisconnectHandler(2406)=>connection/disconnected, peer reset
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMEmitStateChange(3370)=>[INFO] connection/new_state/not-connected [connection_id=739119032, wcc_source=0, wcc_reason=18]
+12-19 18:32:06.485 27790  4049 E fb4a.msys: E[C mem.context]_LogNetworkStateUpdate(8180)=>[Critical] network_state/prev/1/new/2/source/1
+12-19 18:32:06.485 27790  4049 E fb4a.msys: E[C MEMConnectionManager]_NetworkDisconnectedConnectionEventHandler(1623)=>[Debug] Start _NetworkDisconnectedConnectionEventHandler.
+12-19 18:32:06.485 27790 28135 E fb4a.msys: E[N mns:DGWClient]logError(287)=>Failed to resolve using system DNS resolver, getaddrinfo(): No address associated with hostname
+12-19 18:32:06.485 27790  4049 E fb4a.msys: E[C 1]_MCCLogErrorInternal(317)=>8/1199/738/-1
+12-19 18:32:06.485 27790  3793 E fb4a.msys: E[C MEMConnectionManager]_MEMConnectionManagerStateChangeHandler(645)=>[Critical] MEMConnectionState updated to ID: 0 with connectionId: 739119032
+12-19 18:32:06.486 27790  4049 E fb4a.msys: E[C MEMConnectionManager]_NetworkDisconnectedConnectionEventHandler(1643)=>[Debug] End _NetworkDisconnectedConnectionEventHandler.
+12-19 18:32:06.486 27790  3793 E fb4a.msys: E[C 1]_MCCLogErrorInternal(317)=>8/374/3970/65536
+12-19 18:32:06.486 27790  3793 E fb4a.msys: E[C 1]_MCCLogErrorInternal(317)=>8/374/3972/18
+12-19 18:32:06.486 27790  3793 E fb4a.msys: E[C mem.context]_LogConnectFailure(4997)=>Establishing connection failure reason and flags: disconnect/Doze/-1/reason/18/flags/65536/[-, -, -, -, -, -, -, -, -, peer_reset, -, -, -, -]
+12-19 18:32:06.486 27790  3793 E fb4a.msys: E[C mem.context]_LogConnectFailure(5029)=>[Happy Eyeball] Connect failed with source=0, winner stream ip=57.145.0.8, port=5222, dnsResolutionMethod=1, combined_ip_addresses=57.145.0.8
+12-19 18:32:06.488 27790  4049 E fb4a.msys: E[C mem.context]_NetworkStateChangedCallbackOnExecutionContext(8296)=>[INFO]skip the network state change source=4
+12-19 18:32:06.490 27790  3801 E fb4a.msys: E[N MQTT]onOSNetworkDisconnected(810)=>LigerBasedStreamTransport onOSNetworkDisconnected
+12-19 18:32:06.491 27790  3793 E fb4a.msys: E[C MEMConnectionManager]__DisconnectIfNeededOnNetworkContextAsyncImpl(1384)=>[Critical] Call WCCConnectionMEMDisconnectImmediately with event id: 5
+12-19 18:32:06.495 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMEmitStateChange(3370)=>[INFO] connection/new_state/not-connected [connection_id=-1, wcc_source=0, wcc_reason=0]
+12-19 18:32:06.495 27790  3793 E fb4a.msys: E[C MEMConnectionManager]_MEMConnectionManagerStateChangeHandler(645)=>[Critical] MEMConnectionState updated to ID: 0 with connectionId: -1
+12-19 18:32:06.677  2313  4698 E NativeCustomFrequencyManager: [NativeCFMS] BpCustomFrequencyManager::acquire()
+12-19 18:32:07.314  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723127314 lastDateWindow=1797663981000
+12-19 18:32:07.487 27790  3793 E fb4a.msys: E[N WCCConnectionMEM]_WCCConnectionMEMReconnectFromWeakRef(1478)=>connection/reconnect reconnection aborted, should not connect
+12-19 18:32:07.512  3194  5508 E Pageboost: StopRecording Failed
+12-19 18:32:07.516  3194  5508 E Pageboost: captureFinished fail
+12-19 18:32:08.439  3194  8591 E BatteryStatsService: Invalid uid for waking network packet: -1
+12-19 18:32:10.127  3194  3529 E Watchdog: !@Sync: 33148 heap(MB): 282 / 297 FD: 1809 Threads: 715 [2026-12-19 18:32:10.126]
+12-19 18:32:10.372  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723130372 lastDateWindow=1797663981000
+12-19 18:32:10.743  2257  2286 E BatteryDump: !@new_battery_dump : 4119,1931,1925,3331,62,330,313,404,330,0,349,404,0,Charging,NO_CHARGING,Normal,Good,PDIC,0,Normal,0,0,9260,0x8000,0x10020000,0x0,0,0,0000,0000,ffff0700,0,0,0,0,916,4005,6147,990,0,
+12-19 18:32:10.799  2313  4698 E NativeCustomFrequencyManager: [NativeCFMS] BpCustomFrequencyManager::acquire()
+12-19 18:32:13.387  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723133387 lastDateWindow=1797663981000
+12-19 18:32:16.431  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723136431 lastDateWindow=1797663981000
+12-19 18:32:19.463  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723139463 lastDateWindow=1797663981000
+12-19 18:32:20.912  2257  2286 E BatteryDump: !@new_battery_dump : 4135,1894,1925,3331,62,330,313,400,330,0,350,400,0,Charging,NO_CHARGING,Normal,Good,PDIC,0,Normal,0,0,9260,0x8000,0x10020000,0x0,0,0,0000,0000,ffff0700,0,0,0,0,916,4006,6159,990,0,
+12-19 18:32:22.503  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723142503 lastDateWindow=1797663981000
+12-19 18:32:22.771  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:22.794  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:22.831  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.633  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.639  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.680  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.693  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.693  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.729  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.751  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:24.830  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:25.535  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723145535 lastDateWindow=1797663981000
+12-19 18:32:25.736  1098  1147 E KeyStorage: retrieveKey : /data/misc_ce/0/vold/user_keys/3b77744e68b154467252fed656476b729dd8a31f73a9bab91dc08f0912871804/secret
+12-19 18:32:25.776  1050  1050 E SpuKeymasterUtils: acquired_wake_lock spss_send_cmd
+12-19 18:32:25.781  1050  1050 E SpuKeymasterUtils: Sanity check ok , ch [sp_keymaster].
+12-19 18:32:25.802  1050  1050 E SpuKeymasterUtils: sp_ext_msg_client_send_message: rsp_hdr->msg_len: 20
+12-19 18:32:25.813  1050  1050 E SpuKeymasterUtils: release_wake_lock, ret = 0x0
+12-19 18:32:25.841  1050  1050 E SpuKeymasterUtils: acquired_wake_lock spss_send_cmd
+12-19 18:32:25.845  1050  1050 E SpuKeymasterUtils: Sanity check ok , ch [sp_keymaster].
+12-19 18:32:25.854  1050  1050 E SpuKeymasterUtils: sp_ext_msg_client_send_message: rsp_hdr->msg_len: 81
+12-19 18:32:25.860  1050  1050 E SpuKeymasterUtils: release_wake_lock, ret = 0x0
+12-19 18:32:25.885  1050  1050 E SpuKeymasterUtils: acquired_wake_lock spss_send_cmd
+12-19 18:32:25.890  1050  1050 E SpuKeymasterUtils: Sanity check ok , ch [sp_keymaster].
+12-19 18:32:25.899  1050  1050 E SpuKeymasterUtils: sp_ext_msg_client_send_message: rsp_hdr->msg_len: 9
+12-19 18:32:25.905  1050  1050 E SpuKeymasterUtils: release_wake_lock, ret = 0x0
+12-19 18:32:25.915  1098  1147 E KeyStorage: retrieveKey success : /data/misc_ce/0/vold/user_keys/3b77744e68b154467252fed656476b729dd8a31f73a9bab91dc08f0912871804/secret
+12-19 18:32:25.920  8977 10737 E ActivityThread: Failed to find provider info for issuetracker_provider
+12-19 18:32:25.931  1098  1147 E KeyStorage: retrieveKey : /data/misc_ce/0/vold/user_keys/3b77744e68b154467252fed656476b729dd8a31f73a9bab91dc08f0912871804/current
+12-19 18:32:25.931  1050  1050 E SpuKeymasterUtils: acquired_wake_lock spss_send_cmd
+12-19 18:32:25.933  1098  1147 E KeyStorage: retrieveKey success : /data/misc_ce/0/vold/user_keys/3b77744e68b154467252fed656476b729dd8a31f73a9bab91dc08f0912871804/current
+12-19 18:32:25.936  1050  1050 E SpuKeymasterUtils: Sanity check ok , ch [sp_keymaster].
+12-19 18:32:25.949  1050  1050 E SpuKeymasterUtils: sp_ext_msg_client_send_message: rsp_hdr->msg_len: 8
+12-19 18:32:25.958  1050  1050 E SpuKeymasterUtils: release_wake_lock, ret = 0x0
+12-19 18:32:25.975  1050  1050 E SpuKeyMasterHalDevice: abort_operation
+12-19 18:32:25.975  1050  1050 E SpuKeyMasterHalDevice: ret: -28
+12-19 18:32:26.360  6083   300 E id.app.launcher: Invalid resource ID 0x00000000.
+12-19 18:32:26.360  6083   300 E AppIconSolution: app icon package doesn't have 'liveicon_from_theme', pkg : com.samsung.android.smartsuggestions
+12-19 18:32:26.413  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:26.469  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:26.470  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:26.509  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:26.563  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:26.587  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:27.749 10698 10740 E Reminder$[PDE] ContextEngineService: java.lang.IllegalArgumentException: latitude must not be NaN
+12-19 18:32:27.798 10698 10740 E Reminder$[PDE] ContextEngineService: java.lang.IllegalArgumentException: latitude must not be NaN
+12-19 18:32:27.895 10698 10740 E Reminder$Dates: updateNextFutureRepeatAlarm rRule is null!
+12-19 18:32:27.896 10698 10740 E Reminder$Dates: updateNextFutureRepeatAlarm rRule is null!
+12-19 18:32:27.897 10698 10740 E Reminder$Dates: updateNextFutureRepeatAlarm rRule is null!
+12-19 18:32:27.897 10698 10740 E Reminder$Dates: updateNextFutureRepeatAlarm rRule is null!
+12-19 18:32:28.382  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:28.393  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:28.435  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:28.468  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:28.566  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723148566 lastDateWindow=1797663981000
+12-19 18:32:30.143  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:30.183  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:30.240  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:30.242  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:30.340  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:31.088  2257  2286 E BatteryDump: !@new_battery_dump : 4134,1911,1925,3331,62,330,313,402,330,0,350,402,0,Charging,NO_CHARGING,Normal,Good,PDIC,0,Normal,0,0,9246,0x8000,0x10020000,0x0,0,0,0000,0000,ffff0700,0,0,0,0,916,4008,6170,990,0,
+12-19 18:32:31.258  3194 14488 E mAFPC_ABC: [READ] [TYPE : 0] saProcess : 0
+12-19 18:32:31.258  3194 14488 E mAFPC_ABC: [READ] END nativeDataRead
+12-19 18:32:31.258  3194 14488 E mAFPC_ABC: [READ] TOTAL TIME = 910471
+12-19 18:32:31.593  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723151593 lastDateWindow=1797663981000
+12-19 18:32:32.036  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:32.041  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:32.089  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:32.114  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:32.172  5704  6887 E BluetoothRemoteDevices: Remote class is UNCATEGORIZED
+12-19 18:32:34.637  3194  5323 E SemWifiLinkQualityMonitor: Too old or invalid TMI: currentTime=1797723154637 lastDateWindow=1797663981000
+12-19 18:32:35.945 22979 22993 E [CE]_SleepTimeEstimator: update - bsEntities is null/empty

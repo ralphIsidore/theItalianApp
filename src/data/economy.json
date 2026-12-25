@@ -1,0 +1,240 @@
+{
+  "economyVersion": 1,
+  "realMoney": false,
+  "_note": "Earn items by practising mastered terms, sell them for coins, spend coins. Nothing here is ever bought with real money.",
+  "items": {
+    "object": {
+      "from": "noun",
+      "requires": "mastered",
+      "label": "Object"
+    },
+    "scroll": {
+      "from": "phrase_or_idiom",
+      "requires": "mastered",
+      "label": "Scroll"
+    },
+    "energy": {
+      "from": "verb",
+      "requires": "mastered",
+      "label": "Energy"
+    }
+  },
+  "drops": {
+    "onCorrectHit": {
+      "object": 0.25,
+      "scroll": 0.15,
+      "energy": 0.25
+    },
+    "onGreenSentence": {
+      "guaranteed": 1
+    },
+    "maxDropsPerTermPerDay": 5,
+    "_note": "A drop gives one item for the term that was practised. Selling or spending an item never changes the term's status. Singing never drops items.",
+    "excludeActivities": [
+      "sing"
+    ]
+  },
+  "market": {
+    "basePrice": {
+      "object": 5,
+      "scroll": 15,
+      "energy": 3
+    },
+    "levelMultiplier": {
+      "A1": 1.0,
+      "A2": 1.2,
+      "B1": 1.5,
+      "B2": 1.8,
+      "C1": 2.2,
+      "C2": 2.6
+    },
+    "dailySwing": 0.3,
+    "hotTermsPerDay": 3,
+    "hotMultiplier": 2.0,
+    "refresh": "daily at local midnight",
+    "seed": "date string, so a day's prices are the same every time they are computed"
+  },
+  "levelUpRewards": {
+    "coins": 20,
+    "bonusItem": {
+      "chance": 0.5,
+      "kind": "random_owned_term"
+    }
+  },
+  "prices": {
+    "extraGeneration": {
+      "song": 40,
+      "story": 40,
+      "chapter": 25,
+      "remix": 25,
+      "video": 60,
+      "audiobook": 30
+    },
+    "lootBox": 50,
+    "lifeline": 15
+  },
+  "lootBox": {
+    "rewards": [
+      {
+        "type": "coins",
+        "weight": 30,
+        "min": 20,
+        "max": 80
+      },
+      {
+        "type": "items",
+        "weight": 15,
+        "count": 3
+      },
+      {
+        "type": "unlockable",
+        "weight": 20,
+        "category": "theme"
+      },
+      {
+        "type": "unlockable",
+        "weight": 10,
+        "category": "voice"
+      },
+      {
+        "type": "unlockable",
+        "weight": 10,
+        "category": "phrase_pack"
+      },
+      {
+        "type": "unlockable",
+        "weight": 15,
+        "category": "bonus_chapter"
+      }
+    ],
+    "duplicateUnlockableRefund": 30,
+    "rollsPerBox": 3,
+    "_note": "Each box rolls 3 rewards. The screen reveals them one at a time. There is no item rarity."
+  },
+  "unlockables": [
+    {
+      "id": "voice-default",
+      "category": "voice",
+      "name": "Narratore",
+      "price": 0,
+      "owned_by_default": true
+    },
+    {
+      "id": "voice-nonna",
+      "category": "voice",
+      "name": "Nonna",
+      "price": 150
+    },
+    {
+      "id": "voice-giovane",
+      "category": "voice",
+      "name": "Giovane",
+      "price": 150
+    },
+    {
+      "id": "theme-default",
+      "category": "theme",
+      "name": "Notte",
+      "price": 0,
+      "owned_by_default": true
+    },
+    {
+      "id": "theme-amalfi",
+      "category": "theme",
+      "name": "Amalfi",
+      "price": 100
+    },
+    {
+      "id": "theme-terracotta",
+      "category": "theme",
+      "name": "Terracotta",
+      "price": 100
+    },
+    {
+      "id": "pack-job-interview",
+      "category": "phrase_pack",
+      "name": "Colloquio di lavoro",
+      "price": 120,
+      "terms_file": "packs/job-interview.json"
+    },
+    {
+      "id": "pack-travel",
+      "category": "phrase_pack",
+      "name": "In viaggio",
+      "price": 120,
+      "terms_file": "packs/travel.json"
+    },
+    {
+      "id": "pack-restaurant",
+      "category": "phrase_pack",
+      "name": "Al ristorante",
+      "price": 120,
+      "terms_file": "packs/restaurant.json"
+    },
+    {
+      "id": "bonus-chapter-token",
+      "category": "bonus_chapter",
+      "name": "Capitolo bonus",
+      "price": 60,
+      "consumable": true
+    }
+  ],
+  "surpriseDrops": {
+    "_note": "Bonus for showing up. Rolled once per app day on the first open. Never touches learning or the daily free generation.",
+    "baseChance": 0.25,
+    "increasePerDryVisit": 0.25,
+    "guaranteedByVisit": 4,
+    "_formula": "chance = min(1, baseChance + increasePerDryVisit * visitsSinceDrop); visitsSinceDrop counts earlier days with no drop",
+    "maxUncollected": 3,
+    "rewards": [
+      {
+        "kind": "book",
+        "weight": 25
+      },
+      {
+        "kind": "song",
+        "weight": 25
+      },
+      {
+        "kind": "chapter",
+        "weight": 10,
+        "_note": "next chapter of a series, opened early; skipped if no series"
+      },
+      {
+        "kind": "video",
+        "weight": 10
+      },
+      {
+        "kind": "items",
+        "weight": 15,
+        "count": 2,
+        "_note": "random items from mastered terms; becomes coins if none are mastered"
+      },
+      {
+        "kind": "coins",
+        "weight": 15,
+        "min": 5
+      }
+    ],
+    "coinCap": "always below the cheapest price in the shop: max = (lowest price > 0 among prices.extraGeneration, prices.lootBox, unlockables) - 1"
+  },
+  "playerLevelRewards": {
+    "coinsBase": 30,
+    "coinsPerLevel": 5,
+    "_formula": "coins at level-up = coinsBase + coinsPerLevel * newLevel",
+    "everyFifthLevel": {
+      "lootBoxes": 1
+    }
+  },
+  "shelfRewards": {
+    "_note": "Paid once when a tier turns gold. Bigger tiers pay more.",
+    "coinsPerTerm": 3,
+    "minCoins": 10,
+    "lootBoxesFromTier": 3,
+    "lootBoxes": 1
+  },
+  "wishlist": {
+    "_note": "Pin shop items you want. The Market shows progress toward the price and which hot items would get you there fastest.",
+    "maxPinned": 3
+  }
+}

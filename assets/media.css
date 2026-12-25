@@ -1,0 +1,367 @@
+/* Media section styles — "Media » Music" design.
+   Injected from mediaScreen.rs (document::Stylesheet).
+   Colours follow the app's dark mode: dark palette is the mockup,
+   `.media.light` swaps to a light palette. */
+
+.media {
+    --bg: #0d0d13;
+    --fg: #f5f5f7;
+    --muted: #8f8f9c;
+    --hairline: rgba(255, 255, 255, 0.07);
+    --card: linear-gradient(165deg, #2e2749 0%, #211b36 100%);
+    --card-border: rgba(255, 255, 255, 0.1);
+    --lyrics-bg: rgba(0, 0, 0, 0.3);
+    --coral: #f0836a;
+    --green: #7fd99c;
+    --seg-bg: #17171f;
+    --seg-active-bg: #ffffff;
+    --seg-active-fg: #141419;
+    --seg-idle-fg: #a3a3b0;
+    --chip-bg: #16161d;
+    --chip-border: #2e2e3a;
+    --row-play-bg: #191922;
+    --row-play-border: #353542;
+    --tile-fg: rgba(0, 0, 0, 0.45);
+
+    background: var(--bg);
+    color: var(--fg);
+}
+
+.media.light {
+    --bg: #f6f6f8;
+    --fg: #17171c;
+    --muted: #6d6d78;
+    --hairline: rgba(0, 0, 0, 0.08);
+    --card: linear-gradient(165deg, #efeaf9 0%, #e6e0f4 100%);
+    --card-border: rgba(0, 0, 0, 0.08);
+    --lyrics-bg: rgba(0, 0, 0, 0.06);
+    --seg-bg: #e9e9ef;
+    --seg-active-bg: #17171c;
+    --seg-active-fg: #ffffff;
+    --seg-idle-fg: #5c5c66;
+    --chip-bg: #ffffff;
+    --chip-border: #d8d8df;
+    --row-play-bg: #ffffff;
+    --row-play-border: #d8d8df;
+}
+
+/* ---------- header row: "Media" + "Add song" ---------- */
+
+.media-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 16px 12px;
+}
+
+.media-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.media-add {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--chip-bg);
+    border: 1px solid var(--chip-border);
+    color: var(--fg);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.media-add svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* ---------- Books / Music / Video segmented control ---------- */
+
+.media-seg {
+    display: flex;
+    gap: 4px;
+    margin: 0 16px;
+    background: var(--seg-bg);
+    border-radius: 14px;
+    padding: 4px;
+}
+
+.media-seg button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: none;
+    background: transparent;
+    color: var(--seg-idle-fg);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 9px 0;
+    border-radius: 11px;
+    cursor: pointer;
+}
+
+.media-seg button.on {
+    background: var(--seg-active-bg);
+    color: var(--seg-active-fg);
+}
+
+.media-seg svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* ---------- now playing card ---------- */
+
+.media-card {
+    margin: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+    padding: 16px;
+}
+
+.media-card-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.media-tile {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--coral);
+    color: #1b1418;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.media-tile svg {
+    width: 22px;
+    height: 22px;
+}
+
+.media-eyebrow {
+    color: var(--coral);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0 0 2px;
+}
+
+.media-song {
+    font-size: 19px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.media-meta {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 2px 0 0;
+}
+
+/* the lyrics block inside the card */
+.media-lyrics {
+    margin-top: 14px;
+    background: var(--lyrics-bg);
+    border-radius: 14px;
+    padding: 14px;
+}
+
+.media-lyrics .dim {
+    font-size: 14px;
+    color: var(--muted);
+    margin: 0;
+}
+
+.media-lyrics .main {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.45;
+    margin: 6px 0;
+}
+
+.media-lyrics .main .hl {
+    color: var(--green);
+}
+
+/* transport row: pause / progress / sing it */
+.media-player {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.media-pause {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: var(--fg);
+    color: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.media-pause svg {
+    width: 18px;
+    height: 18px;
+}
+
+.media-progress {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--hairline);
+    overflow: hidden;
+}
+
+.media-progress i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--fg);
+}
+
+.media-sing {
+    flex: none;
+    background: var(--coral);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 999px;
+    padding: 11px 16px;
+    cursor: pointer;
+}
+
+/* ---------- all songs / playlists sub-tabs ---------- */
+
+.media-subtabs {
+    display: flex;
+    gap: 18px;
+    margin: 4px 16px 2px;
+}
+
+.media-subtabs button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 6px 2px 8px;
+    cursor: pointer;
+}
+
+.media-subtabs button.on {
+    color: var(--fg);
+    border-bottom-color: var(--fg);
+}
+
+/* ---------- song list ---------- */
+
+.media-list {
+    padding: 4px 16px 24px;
+}
+
+.media-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 0;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--hairline);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.media-row-tile {
+    flex: none;
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--tile-fg);
+}
+
+.media-row-tile svg {
+    width: 22px;
+    height: 22px;
+}
+
+.media-row-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.media-row-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.media-row-meta {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 2px 0 0;
+}
+
+.media-row-play {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--row-play-bg);
+    border: 1px solid var(--row-play-border);
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.media-row-play svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* ---------- empty state (playlists) ---------- */
+
+.media-empty {
+    padding: 28px 16px;
+    color: var(--muted);
+    font-size: 14px;
+    text-align: center;
+}
+
+/* ---------- hidden file picker (inside the "Add …" label) ---------- */
+
+/* The file input is invisible but stays in the DOM: clicking the label
+   opens the OS file picker for it. */
+.media-file-pick {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}

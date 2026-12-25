@@ -1,0 +1,516 @@
+{
+  "settingsVersion": 1,
+  "language": {
+    "target": "it",
+    "interface": "en",
+    "interfaceOptions": [
+      "en",
+      "it"
+    ],
+    "showEnglish": false,
+    "_note": "interface = language of buttons, tabs and messages. With 'it' not one English word appears anywhere.",
+    "strings": "strings/{interface}.json",
+    "icons": "strings/icons.json"
+  },
+  "storage": {
+    "root": "app-data/",
+    "database": "app.sqlite",
+    "starterKit": "starter-kit.json",
+    "economy": "economy.json",
+    "folders": {
+      "books": "media/books/",
+      "music": "media/music/",
+      "video": "media/video/",
+      "pictures": "assets/pictures/",
+      "sounds": "assets/sounds/",
+      "clips": "assets/clips/",
+      "recordings": "recordings/",
+      "exports": "exports/",
+      "strings": "strings/"
+    }
+  },
+  "models": {
+    "_note": "One model per job. runner = local | server. location = a path under app-data/models/ or a web address. Leave name empty until chosen.",
+    "writer": {
+      "job": "stories, chapters, remixes, lyrics, example sentences",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": "server_writer"
+    },
+    "music": {
+      "job": "melody and backing track for generated songs",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": null
+    },
+    "narrator": {
+      "job": "text to speech for stories, audiobooks, term audio",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": null
+    },
+    "pronunciation": {
+      "job": "speech recognition + per-word scoring of the learner",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": null
+    },
+    "transcriber": {
+      "job": "audio to Italian text for links/videos with no subtitles",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": null
+    },
+    "images": {
+      "job": "pictures for terms and covers",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": false,
+      "fallback": null
+    },
+    "server_writer": {
+      "job": "optional server copy of writer",
+      "name": "",
+      "runner": "server",
+      "location": "",
+      "enabled": false,
+      "fallback": null
+    },
+    "chat": {
+      "job": "plays chat characters: short replies in simple Italian from the learner's known terms",
+      "name": "",
+      "runner": "local",
+      "location": "",
+      "enabled": true,
+      "fallback": "server_writer"
+    }
+  },
+  "generation": {
+    "runsOnlyWhenAsked": true,
+    "maxConcurrentJobs": 1,
+    "bedtimeBatch": {
+      "maxJobs": 3,
+      "requireCharging": true
+    },
+    "notifyWhenDone": true
+  },
+  "preferences": {
+    "dailyGoalMinutes": 10,
+    "narratorVoice": "voice-default",
+    "theme": "theme-default",
+    "storyDefaults": {
+      "length": "short",
+      "topic": null,
+      "newTermsPerStory": 5,
+      "recycledMasteredTerms": 8
+    },
+    "pronunciationSlowPlaybackRate": 0.6,
+    "practiceSession": {
+      "roundSize": 10,
+      "partsOfSpeech": [
+        "noun",
+        "verb",
+        "phrase",
+        "idiom"
+      ],
+      "levels": [
+        "A1"
+      ],
+      "sources": [],
+      "_note": "Defaults for the Session button. Empty sources = all sources. A prep plan id can be put in sources."
+    },
+    "settingsEntry": "gear icon, top right of Home; Settings opens as a full page sliding in from the right; App language is the first row"
+  },
+  "rules": {
+    "_note": "Every number the app's rules use. Change here, never in code. A change can be applied to history by recounting from practice_events.",
+    "mastery": {
+      "word": {
+        "familiarAtPoints": 5,
+        "masteredAtPoints": 10,
+        "pointsPerHit": 1.0
+      },
+      "phrase": {
+        "familiarAtPoints": 5,
+        "masteredAtPoints": 10,
+        "pointsPerHit": 0.5,
+        "unlockByComponents": true
+      },
+      "idiom": {
+        "familiarAtPoints": 5,
+        "masteredAtPoints": 10,
+        "pointsPerHit": 0.5,
+        "unlockByComponents": false
+      },
+      "minDistinctContextsForMastery": 3,
+      "speakingGreensForMastery": 5,
+      "speakingRequiresFullSentence": true,
+      "statusNeverGoesBack": true
+    },
+    "helpers": {
+      "_note": "Tiny words used everywhere (il, di, a, e, mi). Kept so phrases can link to them.",
+      "countInTotals": false,
+      "practised": false,
+      "alwaysKnown": true,
+      "autoHelperPartsOfSpeech": [
+        "article",
+        "preposition",
+        "conjunction"
+      ],
+      "autoHelperWords": [
+        "a",
+        "ad",
+        "agli",
+        "ai",
+        "al",
+        "alla",
+        "alle",
+        "allo",
+        "ce",
+        "che",
+        "ci",
+        "coi",
+        "col",
+        "con",
+        "da",
+        "dagli",
+        "dal",
+        "dalla",
+        "dalle",
+        "dallo",
+        "degli",
+        "dei",
+        "del",
+        "della",
+        "delle",
+        "dello",
+        "di",
+        "e",
+        "ed",
+        "fra",
+        "gli",
+        "i",
+        "il",
+        "in",
+        "l'",
+        "la",
+        "le",
+        "li",
+        "lo",
+        "ma",
+        "mi",
+        "ne",
+        "negli",
+        "nei",
+        "nel",
+        "nella",
+        "nelle",
+        "nello",
+        "o",
+        "per",
+        "si",
+        "su",
+        "sugli",
+        "sui",
+        "sul",
+        "sulla",
+        "sulle",
+        "sullo",
+        "ti",
+        "tra",
+        "un",
+        "un'",
+        "una",
+        "uno",
+        "ve",
+        "vi"
+      ]
+    },
+    "contexts": {
+      "_note": "Each activity is one 'place' for the different-places rule. Exposure never counts.",
+      "countAsContext": [
+        "match",
+        "listen_tap",
+        "build_sentence",
+        "odd_one_out",
+        "story_order",
+        "memory_flip",
+        "chat",
+        "sing"
+      ]
+    },
+    "pronunciation": {
+      "greenAtScore": 0.8,
+      "yellowAtScore": 0.55,
+      "wordGreenAtScore": 0.75,
+      "flagsEnabled": [
+        "double_consonant",
+        "open_closed_vowel",
+        "gli",
+        "gn",
+        "r_trill",
+        "stress"
+      ]
+    },
+    "practice": {
+      "newShare": 0.2,
+      "newTermsTaughtWith": [
+        "picture",
+        "clip"
+      ],
+      "useExposureForSelection": false,
+      "maxSessionMinutes": 15,
+      "canQuitAnytime": true
+    },
+    "readiness": {
+      "measure": "share of word occurrences in the text whose term is familiar or mastered",
+      "lockedBelow": 0.85,
+      "easyFrom": 0.95,
+      "appliesTo": [
+        "book"
+      ],
+      "neverLocked": [
+        "video",
+        "link",
+        "song"
+      ],
+      "prepPlan": {
+        "targetReadiness": 0.85,
+        "assumeTermsPerMinute": 0.6
+      }
+    },
+    "recycling": {
+      "masteredShareInNewStories": 0.15,
+      "preferLeastRecentlySeen": true
+    },
+    "remix": {
+      "offerAfterFinishing": true,
+      "reuseTermShare": 0.9,
+      "keepCharacters": true
+    },
+    "cliffhangers": {
+      "termsToUnlockNextChapter": 3,
+      "showDistance": true
+    },
+    "priming": {
+      "readsExposure": true,
+      "primedTermsPerSong": 3,
+      "knownShareInLyrics": 0.85,
+      "candidateMinExposure": 5,
+      "candidateSources": [
+        "next_book",
+        "catalog_frequency",
+        "exposure"
+      ]
+    },
+    "exposure": {
+      "countsAsHits": false,
+      "preferSubtitles": true,
+      "showSubtitles": false,
+      "transcribeOnlyWhenCharging": true
+    },
+    "stats": {
+      "sources": {
+        "voice": [
+          "pronounce.repeat",
+          "pronounce.shadow",
+          "chat.scenario",
+          "sing.sing_back",
+          "sing.karaoke"
+        ],
+        "reading": [
+          "build_sentence",
+          "story_order",
+          "odd_one_out",
+          "match.word_picture",
+          "sing.fill_gap"
+        ],
+        "ear": [
+          "listen_tap",
+          "memory_flip",
+          "match.word_sound",
+          "chat.listen"
+        ]
+      },
+      "pointsPerHit": 1,
+      "pointsPerGreenSentence": 3,
+      "levelCurve": {
+        "base": 20,
+        "exponent": 1.4,
+        "_formula": "points to next level = round(base * level ^ exponent)"
+      },
+      "dailyBonus": {
+        "perConsecutiveDay": 0.05,
+        "maxMultiplier": 1.5,
+        "missedDayResetsTo": 1.0,
+        "losesEarnedPoints": false
+      },
+      "unlocks": {
+        "voice": "song",
+        "reading": "story",
+        "ear": "video"
+      }
+    },
+    "allowance": {
+      "freePerDayTotal": 1,
+      "extraSlotsPerLevels": 5,
+      "_formula": "extra daily slots for a stat's media = floor(level / extraSlotsPerLevels)",
+      "importAlwaysFree": true
+    },
+    "days": {
+      "_note": "A day is decided on the first open and saved. Relaunching never starts a new day.",
+      "dayStartsAtHour": 4,
+      "ignoreClockGoingBack": true,
+      "clockBackToleranceMinutes": 5,
+      "useNetworkTimeWhenOnline": true,
+      "dailyThings": [
+        "free generation",
+        "stat slots",
+        "surprise drop roll",
+        "phrase of the day",
+        "market prices",
+        "daily bonus"
+      ],
+      "onReconnect": {
+        "_note": "When network time is available, app days later than the real day are fake future days.",
+        "voidFutureDays": true,
+        "undo": [
+          "uncollected surprise drops",
+          "coins and items from collected drops (never below 0 coins)",
+          "queued generations paid with that day's free or stat slots",
+          "that day's market prices",
+          "lifelines used that day"
+        ],
+        "neverUndo": [
+          "term progress",
+          "practice diary",
+          "XP and levels",
+          "stats",
+          "finished media"
+        ],
+        "resetStreakToRealDays": true
+      }
+    },
+    "phraseOfTheDay": {
+      "pool": [
+        "phrase",
+        "idiom"
+      ],
+      "statuses": [
+        "locked",
+        "familiar"
+      ],
+      "avoidRepeatDays": 30,
+      "preferWithPicture": true
+    },
+    "home": {
+      "calendarWeeks": 12,
+      "projection": {
+        "basis": "familiar terms gained per practice hour",
+        "windowHours": 10,
+        "minHoursForEstimate": 1,
+        "showHours": [
+          1,
+          5,
+          10,
+          20
+        ]
+      },
+      "showStreakNumber": false
+    },
+    "playerLevel": {
+      "_note": "Overall level above the three stats. Everything you do in practice feeds it. Surprise drops and exposure give no XP.",
+      "xp": {
+        "hit": 1,
+        "green_sentence": 3,
+        "term_familiar": 5,
+        "term_mastered": 15,
+        "chapter_finished": 10,
+        "can_do_unlocked": 10,
+        "stat_level_up": 5,
+        "sing_line": 1
+      },
+      "dailyBonusApplies": true,
+      "levelCurve": {
+        "base": 50,
+        "exponent": 1.3,
+        "_formula": "XP to next level = round(base * level ^ exponent)"
+      },
+      "showOnHome": "XP bar with current level, XP to next level, and the coin reward waiting at the next level"
+    },
+    "vault": {
+      "opensOn": "shelves",
+      "shelfTabs": [
+        "mastered",
+        "learning",
+        "locked"
+      ],
+      "showHelpers": false,
+      "groupFormsUnderRoot": true,
+      "describeSearch": {
+        "_note": "Italian only. Type words you know; find terms linked to them (term_links, same shelf, shared examples).",
+        "maxResults": 12,
+        "onlyKnownWordsAsInput": false
+      },
+      "pictureBrowse": {
+        "onlyTermsWithPicture": true
+      },
+      "shelfGoldWhen": "every term in the tier is mastered",
+      "tierSizes": [
+        2,
+        5,
+        11,
+        20,
+        35,
+        50
+      ],
+      "_tierNote": "Each shelf theme is split into tiers. Tier 1 is tiny for quick wins; each next tier is bigger. After the last size, tiers stay at that size. A leftover smaller than half its tier size joins the tier before it. The next tier opens when the current one turns gold.",
+      "detailBarsAs": "percent"
+    },
+    "lifelines": {
+      "_note": "English look-ups. The query is turned into Italian by the writer model; results show only Italian terms and pictures, never English.",
+      "freePerDay": 2,
+      "buyMoreWithCoins": true,
+      "modelKey": "writer",
+      "maxResults": 5,
+      "showEnglishInResults": false
+    },
+    "graduation": {
+      "_note": "The finish line on Home: know 80% of the most common spoken Italian words.",
+      "measure": "share of terms tagged 'everyday' that are familiar or mastered",
+      "everydayList": "everyday-it-2000.json",
+      "listSize": 2000,
+      "target": 0.8,
+      "_example": "80% of 2,000 = 1,600 words known",
+      "showOnHome": true,
+      "afterGraduation": "tiers, media and practice keep going; Home shows the graduation badge"
+    },
+    "chat": {
+      "_note": "Talk with a character who uses only your words (+ the 20% new slice). You answer out loud in your own words.",
+      "modelKey": "chat",
+      "turnsPerSession": 6,
+      "characterUsesKnownShare": 0.9,
+      "speakingCredit": "a green answer sentence gives speaking credit to the terms in it",
+      "understandingCredit": "answering the character sensibly is an understanding hit (activity 'chat') on the terms the character used"
+    },
+    "sing": {
+      "_note": "Singing plants words; it rewards effort, never fakes mastery.",
+      "fill_gap": "normal understanding hit (activity 'sing')",
+      "karaoke": "no hits, no speaking credit; gives XP and Voice stat points per line sung",
+      "sing_back": "no hits, no speaking credit; gives XP and Voice stat points per line sung",
+      "pointsPerLineSung": 1,
+      "dropsItems": false,
+      "unknownWordsGoToVault": true
+    }
+  }
+}
