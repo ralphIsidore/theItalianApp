@@ -2,9 +2,9 @@ use dioxus::prelude::*;
 
 
 #[component]
-pub fn VaultScreen() -> Element{
+pub fn MarketScreen() -> Element{
     rsx!{
 
-        p { class: "p-4", "Vault" }
+        p { class: "p-4", "Market" }
     }
 }

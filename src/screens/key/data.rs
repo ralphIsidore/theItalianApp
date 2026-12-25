@@ -1,11 +1,12 @@
-//! Key (Home) reads: graduation, "You can now", phrase of the day, the calendar.
+//! Key (Home) reads: graduation, "You can now", phrase of the day, days practised,
+//! and when you practise (days x hours, for the Calender component).
 
 use rusqlite::{params, Connection, OptionalExtension, Result};
 
 use crate::shared_data::{term_row, ui_text, TermSummary, TERM_COLUMNS};
 use crate::state::Language;
 
-const SETTINGS: &str = include_str!("../../../data/settings.json");
+const SETTINGS: &str = include_str!("./../../data/settings.json");
 
 /// The finish line on Home: 80% of the 2,000 most common spoken words.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -90,22 +91,6 @@ pub struct PracticeDays {
     pub today_weekday: u8,
 }
 
-impl PracticeDays {
-    /// Ready for the `Calendar` component: `Calendar { days: d.marks(), today_weekday: d.today_weekday }`
-    pub fn marks(&self) -> Vec<crate::components::DayMark> {
-        use crate::components::DayMark;
-        self.days
-            .iter()
-            .map(|d| match (d.practised, d.drop, d.is_today) {
-                (true, true, _) => DayMark::Drop,
-                (true, false, _) => DayMark::Practised,
-                (false, _, true) => DayMark::Today,
-                (false, _, false) => DayMark::None,
-            })
-            .collect()
-    }
-}
-
 /// The last `weeks` weeks of days. Days the app wasn't opened count as not practised.
 /// Today is the app's own day (clock_guard), so changing the phone's clock doesn't move it.
 pub fn practice_days(conn: &Connection, weeks: u32) -> Result<PracticeDays> {
@@ -135,4 +120,43 @@ pub fn practice_days(conn: &Connection, weeks: u32) -> Result<PracticeDays> {
     // SQLite: %w is 0 = Sunday. Shift so Monday = 0.
     let sunday_first: i64 = conn.query_row("SELECT CAST(strftime('%w', ?1) AS INTEGER)", params![today], |r| r.get(0))?;
     Ok(PracticeDays { days, today_weekday: ((sunday_first + 6) % 7) as u8 })
+}
+
+
+/// Practice answers per weekday and hour, over the last few weeks.
+/// Feeds the `Calender` component (through `data.hours` in app_data.rs).
+#[derive(Clone, PartialEq, Debug)]
+pub struct HourActivity {
+    /// 168 counts: Monday 00:00 first ... Sunday 23:00 (local time)
+    pub counts: Vec<u32>,
+    pub weeks: u32,
+}
+
+impl Default for HourActivity {
+    fn default() -> Self {
+        Self { counts: vec![0; 168], weeks: 0 }
+    }
+}
+
+pub fn practice_hours(conn: &Connection, weeks: u32) -> Result<HourActivity> {
+    let mut counts = vec![0u32; 168];
+    let since = format!("-{} days", weeks.max(1) * 7);
+    let mut stmt = conn.prepare(
+        "SELECT (CAST(strftime('%w', at, 'localtime') AS INTEGER) + 6) % 7,
+                CAST(strftime('%H', at, 'localtime') AS INTEGER),
+                COUNT(*)
+         FROM practice_events
+         WHERE at >= datetime('now', ?1)
+         GROUP BY 1, 2",
+    )?;
+    let rows = stmt.query_map(params![since], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+    })?;
+    for row in rows {
+        let (day, hour, n) = row?;
+        if (0..7).contains(&day) && (0..24).contains(&hour) {
+            counts[(day * 24 + hour) as usize] = n as u32;
+        }
+    }
+    Ok(HourActivity { counts, weeks })
 }

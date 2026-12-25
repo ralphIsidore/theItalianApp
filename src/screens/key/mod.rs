@@ -1,13 +1,2 @@
-pub mod data; // reads only this screen uses
-
-use dioxus::prelude::*;
-
-
-#[component]
-pub fn KeyScreen() -> Element{
-    rsx!{
-
-        p { class: "p-4", "Key" }
-    }
-}
-
+pub mod data; // what this screen reads (store::read(data::...))
+mod keyScreen; pub use keyScreen::*;

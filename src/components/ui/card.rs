@@ -22,8 +22,8 @@ pub enum CardVariant {
 /// one Card with a tone, a variant and different slots filled.
 ///
 /// ```ignore
-/// Card { tone: Tone::Gold, variant: CardVariant::Tinted, kicker: theme.t("Surprise drop", "Sorpresa"),
-///        title: "Il faro di Positano · ep. 1", action_label: theme.t("Watch", "Guarda"),
+/// Card { tone: Tone::Gold, variant: CardVariant::Tinted, kicker: theme.t("Surprise drop"),
+///        title: "Il faro di Positano · ep. 1", action_label: theme.t("Watch"),
 ///        on_action: move |_| open_episode() }
 /// ```
 #[component]
@@ -83,7 +83,7 @@ pub fn Card(
         || badge.is_some()
         || on_dismiss.is_some();
     let button_tone = action_tone.unwrap_or(tone);
-    let close_label = theme.t("Close", "Chiudi");
+    let close_label = theme.t("Close");
 
     let run_action = move |e: MouseEvent| {
         e.stop_propagation();

@@ -7,9 +7,9 @@ use super::theme::{use_theme, Size, Tone};
 /// slot on the right for coins or the settings gear.
 ///
 /// ```ignore
-/// ScreenHeader { title: theme.t("Vault", "Cassaforte"), size: Size::Lg,
+/// ScreenHeader { title: theme.t("Vault"), size: Size::Lg,
 ///                trailing: rsx! { Pill { label: "", value: "1,240", tone: Tone::Gold } } }
-/// ScreenHeader { title: "Chat", kicker: theme.t("Practice", "Pratica"), size: Size::Sm, on_back: move |_| go_back() }
+/// ScreenHeader { title: "Chat", kicker: theme.t("Practice"), size: Size::Sm, on_back: move |_| go_back() }
 /// ```
 #[component]
 pub fn ScreenHeader(
@@ -39,7 +39,7 @@ pub fn ScreenHeader(
     let class = format!("flex items-center gap-3 px-5 py-3 transition-all {place} {edge}");
     let kicker_class = format!("text-xs font-bold uppercase tracking-wider {}", c.fg);
     let muted = theme.muted();
-    let back_label = theme.t("Back", "Indietro");
+    let back_label = theme.t("Back");
     let centred = size == Size::Sm;
     let text_align = if centred { "items-center" } else { "items-start" };
 

@@ -2,7 +2,7 @@
 //! settings (dark mode, language) into ready-made Tailwind classes and text.
 //!
 //! Rule for every component: never write a colour class by hand. Ask the
-//! theme: `theme.surface()`, `theme.tone(Tone::Gold).solid`, `theme.t("Back", "Indietro")`.
+//! theme: `theme.surface()`, `theme.tone(Tone::Gold).solid`, `theme.t("Back")`.
 //! Every class below is written out in full so Tailwind can find it.
 
 use dioxus::prelude::*;
@@ -87,12 +87,10 @@ pub fn use_theme() -> Theme {
 }
 
 impl Theme {
-    /// Pick the English or Italian text for the current interface language.
-    pub fn t<'a>(&self, en: &'a str, it: &'a str) -> &'a str {
-        match self.lang {
-            Language::English => en,
-            Language::Italian => it,
-        }
+    /// Interface text in the current language. Write the English; the
+    /// translation comes from data/strings/<language>.json (see i18n.rs).
+    pub fn t<'a>(&self, english: &'a str) -> &'a str {
+        crate::i18n::tr(self.lang, english)
     }
 
     // Base colours. The greys match the nav and settings drawer you already have.

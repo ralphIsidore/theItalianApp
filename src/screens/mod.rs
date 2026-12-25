@@ -1,6 +1,7 @@
-// One folder per screen: mod.rs is the screen, data.rs is what it reads.
-mod key;      pub use key::KeyScreen;
-mod vault;    pub use vault::VaultScreen;
-mod media;    pub use media::MediaScreen;
-mod practice; pub use practice::PracticeScreen;
-mod market;   pub use market::MarketScreen;
+// One folder per screen: the screen file, plus data.rs for what it reads.
+// The folders are `pub` so app_data.rs can reach each screen's data.rs.
+pub mod key;      pub use key::KeyScreen; 
+pub mod vault;    pub use vault::VaultScreen;
+pub mod media;    pub use media::MediaScreen;
+pub mod practice; pub use practice::PracticeScreen;
+pub mod market;   pub use market::MarketScreen;

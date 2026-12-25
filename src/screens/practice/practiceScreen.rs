@@ -1,15 +1,16 @@
 use dioxus::prelude::*;
 use icons::{MicVocal, Puzzle, Speech};
 
-use crate::components::*;
+use crate::components::*; // TopTabs, Tab
+use crate::pages::*;      // PracticeSpeak
 
 #[component]
 pub fn PracticeScreen() -> Element {
     let active = use_signal(|| 0);
     let tabs = vec![
-        Tab::new("Speak", "Parla",  || rsx! { Speech { class: "size-5" } }),
-        Tab::new("Match", "Abbina", || rsx! { Puzzle { class: "size-5" } }),
-        Tab::new("Sing",  "Canta",  || rsx! { MicVocal { class: "size-5" } }),
+       Tab::new("Speak", || rsx! { Speech { class: "size-5" } }),
+Tab::new("Match", || rsx! { Puzzle { class: "size-5" } }),
+Tab::new("Sing",  || rsx! { MicVocal { class: "size-5" } }),
     ];
 
     rsx! {
@@ -18,7 +19,8 @@ pub fn PracticeScreen() -> Element {
         div { class: "p-4",
             match active() {
                 0 => rsx! {
-                    PracticeSpeak {}
+                    p { "blankx" }
+                    // PracticeScreen {}
                 },
                 1 => rsx! {
                     p { "Match" }

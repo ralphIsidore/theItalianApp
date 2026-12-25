@@ -5,6 +5,6 @@ use dioxus::prelude::*;
 pub fn VaultScreen() -> Element{
     rsx!{
 
-        p { class: "p-4", "Vault" }
+        p { class: "p-4", "Vault.." }
     }
 }

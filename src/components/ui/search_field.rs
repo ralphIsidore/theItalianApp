@@ -51,8 +51,8 @@ pub fn SearchField(
         theme.surface()
     );
     let muted = theme.muted();
-    let placeholder = placeholder.unwrap_or_else(|| theme.t("Search", "Cerca").to_string());
-    let clear_label = theme.t("Clear", "Cancella");
+    let placeholder = placeholder.unwrap_or_else(|| theme.t("Search").to_string());
+    let clear_label = theme.t("Clear");
     let has_text = !value.is_empty();
     let submit_value = value.clone();
     let error_class = format!("mt-1.5 text-xs {}", coral.fg);

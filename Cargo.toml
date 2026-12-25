@@ -21,7 +21,7 @@ futures-util = "0.3"
 
 ort = "=2.0.0-rc.12"
 cpal = "0.16"
-
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 
 [features]

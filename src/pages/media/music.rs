@@ -1,7 +1,9 @@
 use dioxus::prelude::*;
 use icons::{Music, Pause, Play};
 
-use crate::components::fmt_size; // media::fmt_size
+use crate::pages::media::fmt_size;
+
+// use crate::components::fmt_size; // media::fmt_size
 use crate::state::*; // Language, MediaKind, use_media_library, use_settings
 use super::TILE_COLORS;
 
@@ -82,7 +84,9 @@ fn word(w: &str, first: bool, highlights: &[&str]) -> Element {
         format!(" {w}")
     };
     if highlights.iter().any(|h| h.eq_ignore_ascii_case(&bare)) {
-        rsx! { span { class: "hl", "{text}" } }
+        rsx! {
+            span { class: "hl", "{text}" }
+        }
     } else {
         rsx! { "{text}" }
     }
@@ -141,13 +145,19 @@ pub fn Musicpage() -> Element {
             div { class: "media-lyrics",
                 p { class: "dim", "{song.lyrics[0]}" }
                 p { class: "main",
-                    {song.lyrics[1].split(' ').enumerate().map(|(wi, w)| word(w, wi == 0, song.highlights))}
+                    {
+                        song.lyrics[1]
+                            .split(' ')
+                            .enumerate()
+                            .map(|(wi, w)| word(w, wi == 0, song.highlights))
+                    }
                 }
                 p { class: "dim", "{song.lyrics[2]}" }
             }
 
             div { class: "media-player",
-                button { class: "media-pause",
+                button {
+                    class: "media-pause",
                     onclick: move |_| is_playing.set(!is_playing()),
                     if is_playing() {
                         Pause { class: "size-5" }
@@ -158,7 +168,8 @@ pub fn Musicpage() -> Element {
                 div { class: "media-progress",
                     i { style: "{progress_style}" }
                 }
-                button { class: "media-sing",
+                button {
+                    class: "media-sing",
                     // TODO: hand the song over to the Sing practice page
                     onclick: move |_| {},
                     "{sing_it}"
@@ -168,33 +179,31 @@ pub fn Musicpage() -> Element {
 
         // all songs / playlists sub-tabs
         div { class: "media-subtabs",
-            button {
-                class: if sub() == 0 { "on" } else { "" },
-                onclick: move |_| sub.set(0),
+            button { class: if sub() == 0 { "on" } else { "" }, onclick: move |_| sub.set(0),
                 "{all_songs} {SONGS.len() + added.len()}"
             }
-            button {
-                class: if sub() == 1 { "on" } else { "" },
-                onclick: move |_| sub.set(1),
-                "{playlists} 0"
-            }
+            button { class: if sub() == 1 { "on" } else { "" }, onclick: move |_| sub.set(1), "{playlists} 0" }
         }
 
         if sub() == 0 {
             div { class: "media-list",
-                for (i, song) in SONGS.iter().enumerate() {
+                for (i , song) in SONGS.iter().enumerate() {
                     button {
                         class: "media-row",
                         onclick: move |_| {
                             now_playing.set(i);
                             is_playing.set(true);
                         },
-                        div { class: "media-row-tile", style: "background: {song.color}",
+                        div {
+                            class: "media-row-tile",
+                            style: "background: {song.color}",
                             Music { class: "size-5" }
                         }
                         div { class: "media-row-main",
                             p { class: "media-row-title", "{song.title}" }
-                            p { class: "media-row-meta", "{song.artist} · {song.known}% {known_word}" }
+                            p { class: "media-row-meta",
+                                "{song.artist} · {song.known}% {known_word}"
+                            }
                         }
                         div { class: "media-row-play",
                             Play { class: "size-5" }
@@ -202,9 +211,11 @@ pub fn Musicpage() -> Element {
                     }
                 }
                 // songs the user added from the file system
-                for (i, song) in added.iter().enumerate() {
+                for (i , song) in added.iter().enumerate() {
                     div { class: "media-row",
-                        div { class: "media-row-tile", style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
+                        div {
+                            class: "media-row-tile",
+                            style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
                             Music { class: "size-5" }
                         }
                         div { class: "media-row-main",

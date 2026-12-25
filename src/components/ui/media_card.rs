@@ -42,7 +42,7 @@ pub fn MediaCard(
     } else {
         "relative flex size-12 items-center justify-center rounded-full bg-white/80 text-gray-900"
     };
-    let play_label = if playing { theme.t("Pause", "Pausa") } else { theme.t("Play", "Riproduci") };
+    let play_label = if playing { theme.t("Pause") } else { theme.t("Play") };
     let muted = theme.muted();
     let track = theme.track();
     let fill = c.fill;

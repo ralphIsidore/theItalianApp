@@ -56,7 +56,7 @@ pub fn TermHero(
                     round: true,
                     tone: Tone::Gold,
                     active: playing,
-                    aria_label: theme.t("Hear it", "Ascolta"),
+                    aria_label: theme.t("Hear it"),
                     onclick: move |_| on_hear.call(()),
                 }
             }
@@ -65,7 +65,7 @@ pub fn TermHero(
                 value: points as f32,
                 max: 10.0,
                 tone: Tone::Gold,
-                label: theme.t("Mastery", "Padronanza"),
+                label: theme.t("Mastery"),
                 show_value: true,
             }
         }
@@ -88,10 +88,10 @@ pub fn YourTurnBar(
     let gold = theme.tone(Tone::Gold).fg;
     let muted = theme.muted();
     let panel = format!("flex flex-col gap-3 rounded-[22px] border p-3.5 {} {}", theme.deep(), theme.line());
-    let lifeline_text = format!("{} · {lifelines_left}", theme.t("Lifeline", "Aiuto"));
-    let your_turn = theme.t("Your turn", "Tocca a te");
-    let try_using = theme.t("Try using:", "Prova a usare:");
-    let mic_label = if recording { theme.t("Stop", "Ferma") } else { theme.t("Hold to speak", "Tieni premuto per parlare") };
+    let lifeline_text = format!("{} · {lifelines_left}", theme.t("Lifeline"));
+    let your_turn = theme.t("Your turn");
+    let try_using = theme.t("Try using:");
+    let mic_label = if recording { theme.t("Stop") } else { theme.t("Hold to speak") };
 
     rsx! {
         div { class: "{panel}",
@@ -144,7 +144,7 @@ pub fn SongHeader(
 ) -> Element {
     let theme = use_theme();
     let muted = theme.muted();
-    let toggle_label = if playing { theme.t("Pause", "Pausa") } else { theme.t("Play", "Riproduci") };
+    let toggle_label = if playing { theme.t("Pause") } else { theme.t("Play") };
     let toggle_icon = if playing {
         rsx! { Pause { class: "size-5" } }
     } else {
@@ -178,25 +178,25 @@ pub fn SongHeader(
 
 // ---------- MediaActions ----------
 
-/// One action button: an id you get back, its label in each language, and its icon.
-/// Same idea as your `Tab`.
+/// One action button: an id you get back, its English label (translated on
+/// screen), and its icon.
 #[derive(Clone)]
 pub struct MediaAction {
     pub id: &'static str,
-    pub en: &'static str,
-    pub it: &'static str,
+    pub label: &'static str,
     pub icon: fn() -> Element,
 }
 
+// compare by id and label (comparing function pointers isn't reliable)
 impl PartialEq for MediaAction {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.en == other.en && self.it == other.it
+        self.id == other.id && self.label == other.label
     }
 }
 
 impl MediaAction {
-    pub const fn new(id: &'static str, en: &'static str, it: &'static str, icon: fn() -> Element) -> Self {
-        Self { id, en, it, icon }
+    pub const fn new(id: &'static str, label: &'static str, icon: fn() -> Element) -> Self {
+        Self { id, label, icon }
     }
 }
 
@@ -212,7 +212,7 @@ pub fn MediaActions(actions: Vec<MediaAction>, on_action: EventHandler<&'static 
 
     let items: Vec<(&'static str, &'static str, Element)> = actions
         .iter()
-        .map(|a| (a.id, theme.t(a.en, a.it), (a.icon)()))
+        .map(|a| (a.id, theme.t(a.label), (a.icon)()))
         .collect();
 
     rsx! {

@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use icons::Film;
 
-use crate::components::fmt_size; // media::fmt_size
+use crate::pages::media::fmt_size;
+// use crate::components::fmt_size; // media::fmt_size
 use crate::state::*; // Language, MediaKind, use_media_library
 use super::TILE_COLORS;
 
@@ -28,9 +29,11 @@ pub fn VideoPage() -> Element {
             p { class: "media-empty", "{empty}" }
         } else {
             div { class: "media-list",
-                for (i, video) in videos.iter().enumerate() {
+                for (i , video) in videos.iter().enumerate() {
                     div { class: "media-row",
-                        div { class: "media-row-tile", style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
+                        div {
+                            class: "media-row-tile",
+                            style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
                             Film { class: "size-5" }
                         }
                         div { class: "media-row-main",

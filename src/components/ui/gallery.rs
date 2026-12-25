@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 
 use super::*;
+use crate::components::Calender; // components/calender.rs
 use super::glyphs::{BookOpen, Coins, Film, Gift, Heart, Mic, Music, Plus, Upload, Volume2, Zap};
 
 #[component]
@@ -25,16 +26,19 @@ pub fn ComponentGallery() -> Element {
     let mine: Vec<f32> = (0..40)
         .map(|i| (((i as f32) * 0.45 + 0.35).sin() * ((i as f32) * 0.13).cos()).abs() * 0.85 + 0.1)
         .collect();
-    let pattern = "1101110110111011111011101101111011011110111101111111011011111101101111110111101111111101";
-    let mut days: Vec<DayMark> = pattern
-        .chars()
-        .map(|ch| if ch == '1' { DayMark::Practised } else { DayMark::None })
+    // sample practice hours for the Calender demo: mornings, lunch, evenings, weekend late mornings
+    let hours: Vec<u32> = (0..168)
+        .map(|i| {
+            let (day, hour) = (i / 24, i % 24);
+            match hour {
+                7 | 8 => 3,
+                12 | 13 => 2,
+                19..=21 => 5,
+                9..=11 if day >= 5 => 4,
+                _ => 0,
+            }
+        })
         .collect();
-    days[60] = DayMark::Drop;
-    days[75] = DayMark::Drop;
-    if let Some(last) = days.last_mut() {
-        *last = DayMark::Today;
-    }
 
     let mut scored = words_from("Dov'è il bagno, per favore?");
     scored[0].state = WordState::Good;
@@ -60,7 +64,11 @@ pub fn ComponentGallery() -> Element {
             h2 { class: "{section}", "Button" }
             div { class: "flex flex-wrap gap-2",
                 for tone in Tone::ALL {
-                    Button { label: format!("{tone:?}"), tone: tone, size: Size::Sm }
+                    Button {
+                        label: format!("{tone:?}"),
+                        tone,
+                        size: Size::Sm,
+                    }
                 }
             }
             div { class: "flex flex-wrap items-center gap-2",
@@ -72,7 +80,9 @@ pub fn ComponentGallery() -> Element {
             }
             div { class: "flex items-center gap-3",
                 Button {
-                    icon: rsx! { Volume2 { class: "size-5" } },
+                    icon: rsx! {
+                        Volume2 { class: "size-5" }
+                    },
                     round: true,
                     tone: Tone::Blue,
                     active: playing(),
@@ -80,7 +90,9 @@ pub fn ComponentGallery() -> Element {
                     onclick: move |_| playing.set(!playing()),
                 }
                 Button {
-                    icon: rsx! { Mic { class: "size-7" } },
+                    icon: rsx! {
+                        Mic { class: "size-7" }
+                    },
                     round: true,
                     size: Size::Lg,
                     tone: Tone::Coral,
@@ -89,17 +101,33 @@ pub fn ComponentGallery() -> Element {
                     onclick: move |_| recording.set(!recording()),
                 }
             }
-            Button { label: theme.t("Practise it", "Esercitati"), tone: Tone::Green, full_width: true }
+            Button {
+                label: theme.t("Practise it"),
+                tone: Tone::Green,
+                full_width: true,
+            }
 
             // ---------- Pill ----------
             h2 { class: "{section}", "Pill" }
             div { class: "flex flex-wrap gap-2",
                 for (i , name) in ["Tutti", "Nomi", "Verbi", "Frasi"].into_iter().enumerate() {
-                    Pill { key: "{i}", label: name, selected: chip() == i, onclick: move |_| chip.set(i) }
+                    Pill {
+                        key: "{i}",
+                        label: name,
+                        selected: chip() == i,
+                        onclick: move |_| chip.set(i),
+                    }
                 }
             }
             div { class: "flex flex-wrap items-center gap-2",
-                Pill { label: "", value: "1,240", icon: rsx! { Coins { class: "size-3.5" } }, tone: Tone::Gold }
+                Pill {
+                    label: "",
+                    value: "1,240",
+                    icon: rsx! {
+                        Coins { class: "size-3.5" }
+                    },
+                    tone: Tone::Gold,
+                }
                 Pill { label: "Voice", value: "12", tone: Tone::Coral }
                 Pill { label: "Reading", value: "9", tone: Tone::Blue }
                 Pill { label: "Ear", value: "15", tone: Tone::Purple }
@@ -107,18 +135,40 @@ pub fn ComponentGallery() -> Element {
             }
             div { class: "flex flex-wrap items-center gap-2",
                 for size in Size::ALL {
-                    Pill { label: format!("{size:?}"), tone: Tone::Green, size: size }
+                    Pill {
+                        label: format!("{size:?}"),
+                        tone: Tone::Green,
+                        size,
+                    }
                 }
             }
 
             // ---------- Progress ----------
             h2 { class: "{section}", "Progress" }
             Progress { value: 0.64, label: "Graduation", show_value: true }
-            Progress { shape: ProgressShape::Segments, value: 6.0, max: 10.0, tone: Tone::Gold, label: "Mastery", show_value: true }
-            Progress { shape: ProgressShape::Split, value: 0.8, tone: Tone::Green, size: Size::Lg }
+            Progress {
+                shape: ProgressShape::Segments,
+                value: 6.0,
+                max: 10.0,
+                tone: Tone::Gold,
+                label: "Mastery",
+                show_value: true,
+            }
+            Progress {
+                shape: ProgressShape::Split,
+                value: 0.8,
+                tone: Tone::Green,
+                size: Size::Lg,
+            }
             div { class: "flex items-center gap-4",
                 for size in Size::ALL {
-                    Progress { shape: ProgressShape::Ring, value: 0.78, tone: Tone::Blue, size: size, show_value: true }
+                    Progress {
+                        shape: ProgressShape::Ring,
+                        value: 0.78,
+                        tone: Tone::Blue,
+                        size,
+                        show_value: true,
+                    }
                 }
             }
 
@@ -127,32 +177,38 @@ pub fn ComponentGallery() -> Element {
             Card {
                 tone: Tone::Gold,
                 variant: CardVariant::Tinted,
-                icon: rsx! { Gift { class: "size-5" } },
-                kicker: theme.t("Surprise drop", "Sorpresa"),
+                icon: rsx! {
+                    Gift { class: "size-5" }
+                },
+                kicker: theme.t("Surprise drop"),
                 title: "Il faro di Positano · ep. 1",
-                subtitle: theme.t("A new episode you can follow", "Un nuovo episodio che puoi seguire"),
+                subtitle: theme.t("A new episode you can follow"),
                 highlighted: true,
                 on_dismiss: move |_| {},
             }
             Card {
                 tone: Tone::Coral,
                 variant: CardVariant::Gradient,
-                icon: rsx! { Zap { class: "size-5" } },
-                kicker: theme.t("Hot today", "Offerta del giorno"),
+                icon: rsx! {
+                    Zap { class: "size-5" }
+                },
+                kicker: theme.t("Hot today"),
                 title: "Energy ×3",
                 action_label: "120",
-                action_icon: rsx! { Coins { class: "size-4" } },
+                action_icon: rsx! {
+                    Coins { class: "size-4" }
+                },
                 on_action: move |_| {},
             }
             Card {
                 tone: Tone::Green,
                 variant: CardVariant::Tinted,
-                kicker: theme.t("Phrase of the day", "Frase del giorno"),
+                kicker: theme.t("Phrase of the day"),
                 title: "Non vedo l'ora!",
-                action_label: theme.t("Practise it", "Esercitati"),
+                action_label: theme.t("Practise it"),
                 on_action: move |_| {},
             }
-            Card { title: theme.t("You can now", "Ora sai"),
+            Card { title: theme.t("You can now"),
                 ul { class: "flex list-disc flex-col gap-1 pl-5 text-sm",
                     li { "Ordinare un caffè" }
                     li { "Chiedere dov'è il bagno" }
@@ -162,33 +218,113 @@ pub fn ComponentGallery() -> Element {
             // ---------- Tile ----------
             h2 { class: "{section}", "Tile" }
             div { class: "grid grid-cols-2 gap-3",
-                Tile { tone: Tone::Blue, icon: rsx! { BookOpen { class: "size-5" } }, title: "Al bar", meta: "Tier 3 · 7 of 11", progress: 0.64 }
-                Tile { icon: rsx! { BookOpen { class: "size-5" } }, title: "La casa", meta: "50 of 50", state: TileState::Complete }
-                Tile { tone: Tone::Purple, icon: rsx! { Film { class: "size-5" } }, title: "Al cinema", meta: "Tier 1", state: TileState::Locked }
-                Tile { tone: Tone::Coral, icon: rsx! { Mic { class: "size-5" } }, title: "Pronounce", state: TileState::Selected,
-                    footer: rsx! { Pill { label: "+ Voice", tone: Tone::Coral, size: Size::Sm } },
+                Tile {
+                    tone: Tone::Blue,
+                    icon: rsx! {
+                        BookOpen { class: "size-5" }
+                    },
+                    title: "Al bar",
+                    meta: "Tier 3 · 7 of 11",
+                    progress: 0.64,
+                }
+                Tile {
+                    icon: rsx! {
+                        BookOpen { class: "size-5" }
+                    },
+                    title: "La casa",
+                    meta: "50 of 50",
+                    state: TileState::Complete,
+                }
+                Tile {
+                    tone: Tone::Purple,
+                    icon: rsx! {
+                        Film { class: "size-5" }
+                    },
+                    title: "Al cinema",
+                    meta: "Tier 1",
+                    state: TileState::Locked,
+                }
+                Tile {
+                    tone: Tone::Coral,
+                    icon: rsx! {
+                        Mic { class: "size-5" }
+                    },
+                    title: "Pronounce",
+                    state: TileState::Selected,
+                    footer: rsx! {
+                        Pill { label: "+ Voice", tone: Tone::Coral, size: Size::Sm }
+                    },
                 }
             }
             div { class: "grid grid-cols-4 gap-2",
-                Tile { size: Size::Sm, tone: Tone::Gold, icon: rsx! { Zap { class: "size-5" } }, title: "Energy", count: 3 }
-                Tile { size: Size::Sm, tone: Tone::Purple, icon: rsx! { BookOpen { class: "size-5" } }, title: "Scroll", count: 2 }
-                Tile { size: Size::Sm, tone: Tone::Coral, initial: "G", title: "Giulia", state: TileState::Selected }
-                Tile { size: Size::Sm, tone: Tone::Blue, initial: "M", title: "Marco" }
+                Tile {
+                    size: Size::Sm,
+                    tone: Tone::Gold,
+                    icon: rsx! {
+                        Zap { class: "size-5" }
+                    },
+                    title: "Energy",
+                    count: 3,
+                }
+                Tile {
+                    size: Size::Sm,
+                    tone: Tone::Purple,
+                    icon: rsx! {
+                        BookOpen { class: "size-5" }
+                    },
+                    title: "Scroll",
+                    count: 2,
+                }
+                Tile {
+                    size: Size::Sm,
+                    tone: Tone::Coral,
+                    initial: "G",
+                    title: "Giulia",
+                    state: TileState::Selected,
+                }
+                Tile {
+                    size: Size::Sm,
+                    tone: Tone::Blue,
+                    initial: "M",
+                    title: "Marco",
+                }
             }
 
             // ---------- ListRow ----------
             h2 { class: "{section}", "ListRow" }
-            ListRow { cover: true, thumb_tone: Tone::Purple, title: "La piccola libreria", meta: "ch. 4 of 12",
-                trailing: rsx! { Pill { label: "96%", tone: Tone::Green, size: Size::Sm } },
+            ListRow {
+                cover: true,
+                thumb_tone: Tone::Purple,
+                title: "La piccola libreria",
+                meta: "ch. 4 of 12",
+                trailing: rsx! {
+                    Pill { label: "96%", tone: Tone::Green, size: Size::Sm }
+                },
             }
-            ListRow { cover: true, thumb_tone: Tone::Blue, title: "Il gatto del porto", meta: "—",
-                trailing: rsx! { Pill { label: "78%", tone: Tone::Coral, size: Size::Sm } },
+            ListRow {
+                cover: true,
+                thumb_tone: Tone::Blue,
+                title: "Il gatto del porto",
+                meta: "—",
+                trailing: rsx! {
+                    Pill { label: "78%", tone: Tone::Coral, size: Size::Sm }
+                },
             }
-            ListRow { thumb_icon: rsx! { Music { class: "size-5" } }, title: "Cielo di Napoli", meta: "3:40 · 88%",
-                trailing: rsx! { Button { label: theme.t("Sing", "Canta"), size: Size::Sm, tone: Tone::Pink } },
+            ListRow {
+                thumb_icon: rsx! {
+                    Music { class: "size-5" }
+                },
+                title: "Cielo di Napoli",
+                meta: "3:40 · 88%",
+                trailing: rsx! {
+                    Button { label: theme.t("Sing"), size: Size::Sm, tone: Tone::Pink }
+                },
             }
-            ListRow { title: "",
-                content: rsx! { Sentence { words: example.clone(), size: Size::Sm } },
+            ListRow {
+                title: "",
+                content: rsx! {
+                    Sentence { words: example.clone(), size: Size::Sm }
+                },
             }
 
             // ---------- MediaCard ----------
@@ -200,13 +336,30 @@ pub fn ComponentGallery() -> Element {
                 progress: 0.25,
                 playing: playing(),
                 on_play: move |_| playing.set(!playing()),
-                overlay: rsx! { Pill { label: "72%", tone: Tone::Green, size: Size::Sm, variant: PillVariant::Solid } },
+                overlay: rsx! {
+                    Pill {
+                        label: "72%",
+                        tone: Tone::Green,
+                        size: Size::Sm,
+                        variant: PillVariant::Solid,
+                    }
+                },
             }
-            MediaCard { title: "Notti romane", meta: "Locked", tone: Tone::Purple, locked: true, size: Size::Sm }
+            MediaCard {
+                title: "Notti romane",
+                meta: "Locked",
+                tone: Tone::Purple,
+                locked: true,
+                size: Size::Sm,
+            }
 
             // ---------- Sentence ----------
             h2 { class: "{section}", "Sentence" }
-            Sentence { words: scored, show_legend: true, on_word: move |i| picked_word.set(Some(i)) }
+            Sentence {
+                words: scored,
+                show_legend: true,
+                on_word: move |i| picked_word.set(Some(i)),
+            }
             if let Some(i) = picked_word() {
                 p { class: "text-xs {muted}", "tapped word {i}" }
             }
@@ -214,18 +367,53 @@ pub fn ComponentGallery() -> Element {
 
             // ---------- ChatBubble ----------
             h2 { class: "{section}", "ChatBubble" }
-            ChatBubble { text: "Ciao! Cosa prendi?", avatar: "G", on_hear: move |_| {}, on_slow: move |_| {} }
+            ChatBubble {
+                text: "Ciao! Cosa prendi?",
+                avatar: "G",
+                on_hear: move |_| {},
+                on_slow: move |_| {},
+            }
             ChatBubble { avatar: "G", pending: true }
-            ChatBubble { side: Side::You, text: "Un caffè, per favore.", score: SpeechScore::Green }
-            ChatBubble { side: Side::You, text: "Un cornetto…", score: SpeechScore::Amber, tone: Tone::Gold }
-            ChatBubble { side: Side::You, text: "Il conto?", score: SpeechScore::Red, tone: Tone::Coral }
+            ChatBubble {
+                side: Side::You,
+                text: "Un caffè, per favore.",
+                score: SpeechScore::Green,
+            }
+            ChatBubble {
+                side: Side::You,
+                text: "Un cornetto…",
+                score: SpeechScore::Amber,
+                tone: Tone::Gold,
+            }
+            ChatBubble {
+                side: Side::You,
+                text: "Il conto?",
+                score: SpeechScore::Red,
+                tone: Tone::Coral,
+            }
 
             // ---------- ScreenHeader ----------
             h2 { class: "{section}", "ScreenHeader" }
-            ScreenHeader { title: theme.t("Vault", "Cassaforte"), size: Size::Lg,
-                trailing: rsx! { Pill { label: "", value: "1,240", icon: rsx! { Coins { class: "size-3.5" } }, tone: Tone::Gold } },
+            ScreenHeader {
+                title: theme.t("Vault"),
+                size: Size::Lg,
+                trailing: rsx! {
+                    Pill {
+                        label: "",
+                        value: "1,240",
+                        icon: rsx! {
+                            Coins { class: "size-3.5" }
+                        },
+                        tone: Tone::Gold,
+                    }
+                },
             }
-            ScreenHeader { title: "Chat", kicker: theme.t("Practice", "Pratica"), size: Size::Sm, on_back: move |_| {} }
+            ScreenHeader {
+                title: "Chat",
+                kicker: theme.t("Practice"),
+                size: Size::Sm,
+                on_back: move |_| {},
+            }
 
             // ---------- SearchField ----------
             h2 { class: "{section}", "SearchField" }
@@ -233,8 +421,10 @@ pub fn ComponentGallery() -> Element {
             SearchField { value: "", loading: true, on_input: move |_| {} }
             SearchField {
                 value: "window",
-                error: theme.t("No lifelines left today", "Nessun aiuto rimasto oggi"),
-                trailing: rsx! { Pill { label: "EN · 0", size: Size::Sm } },
+                error: theme.t("No lifelines left today"),
+                trailing: rsx! {
+                    Pill { label: "EN · 0", size: Size::Sm }
+                },
                 on_input: move |_| {},
             }
 
@@ -243,21 +433,17 @@ pub fn ComponentGallery() -> Element {
             Wave { bars: sample.clone(), progress: 0.5 }
             Wave {
                 bars: sample,
-                label: theme.t("Native", "Nativo"),
+                label: theme.t("Native"),
                 compare: mine,
-                compare_label: theme.t("You", "Tu"),
+                compare_label: theme.t("You"),
                 match_pct: 84,
                 recording: recording(),
             }
 
-            // ---------- Calendar ----------
-            h2 { class: "{section}", "Calendar" }
-            Card { title: theme.t("Your days", "I tuoi giorni"),
-                Calendar {
-                    days: days,
-                    today_weekday: 3,
-                    note: theme.t("Every dot is a day you showed up.", "Ogni punto è un giorno in cui ci sei stato."),
-                }
+            // ---------- Calender (days x hours) ----------
+            h2 { class: "{section}", "Calender" }
+            Card { title: theme.t("When you practise"),
+                Calender { counts: hours }
             }
 
             // ---------- composed ----------
@@ -265,8 +451,8 @@ pub fn ComponentGallery() -> Element {
             TermHero {
                 term: "il caffè",
                 ipa: "/kafˈfɛ/",
-                kind_label: theme.t("Noun", "Nome"),
-                status_label: theme.t("Holding", "In possesso"),
+                kind_label: theme.t("Noun"),
+                status_label: theme.t("Holding"),
                 points: 6,
                 playing: playing(),
                 on_hear: move |_| playing.set(!playing()),
@@ -289,9 +475,33 @@ pub fn ComponentGallery() -> Element {
             }
             MediaActions {
                 actions: vec![
-                    MediaAction::new("add", "Add", "Aggiungi", || rsx! { Plus { class: "size-5" } }),
-                    MediaAction::new("import", "Import file", "Importa file", || rsx! { Upload { class: "size-5" } }),
-                    MediaAction::new("wishlist", "Wishlist", "Desideri", || rsx! { Heart { class: "size-5" } }),
+                    MediaAction::new(
+                        "add",
+                        "Add",
+                        || {
+                            rsx! {
+                                Plus { class : "size-5" }
+                            }
+                        },
+                    ),
+                    MediaAction::new(
+                        "import",
+                        "Import file",
+                        || {
+                            rsx! {
+                                Upload { class : "size-5" }
+                            }
+                        },
+                    ),
+                    MediaAction::new(
+                        "wishlist",
+                        "Wishlist",
+                        || {
+                            rsx! {
+                                Heart { class : "size-5" }
+                            }
+                        },
+                    ),
                 ],
                 on_action: move |_| {},
             }

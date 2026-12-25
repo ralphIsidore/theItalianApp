@@ -20,11 +20,11 @@ use serde::Deserialize;
 use std::error::Error;
 use std::path::Path;
 
-const SCHEMA: &str = include_str!("../data/schema.sql");
-const STARTER_KIT: &str = include_str!("../data/starter-kit.json");
-const EVERYDAY: &str = include_str!("../data/everyday-it-2000.json");
-const SETTINGS: &str = include_str!("../data/settings.json");
-const ECONOMY: &str = include_str!("../data/economy.json");
+const SCHEMA: &str = include_str!("./data/schema.sql");
+const STARTER_KIT: &str = include_str!("./data/starter-kit.json");
+const EVERYDAY: &str = include_str!("./data/everyday-it-2000.json");
+const SETTINGS: &str = include_str!("./data/settings.json");
+const ECONOMY: &str = include_str!("./data/economy.json");
 
 type AnyResult<T> = Result<T, Box<dyn Error>>;
 

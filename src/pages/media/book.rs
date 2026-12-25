@@ -1,7 +1,10 @@
 use dioxus::prelude::*;
 use icons::BookOpen;
 
-use crate::components::fmt_size; // media::fmt_size
+
+use crate::pages::media::fmt_size;
+
+// use crate::components::fmt_size; // media::fmt_size
 use crate::state::*; // Language, MediaKind, use_media_library
 use super::TILE_COLORS;
 
@@ -28,9 +31,11 @@ pub fn BookPage() -> Element {
             p { class: "media-empty", "{empty}" }
         } else {
             div { class: "media-list",
-                for (i, book) in books.iter().enumerate() {
+                for (i , book) in books.iter().enumerate() {
                     div { class: "media-row",
-                        div { class: "media-row-tile", style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
+                        div {
+                            class: "media-row-tile",
+                            style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
                             BookOpen { class: "size-5" }
                         }
                         div { class: "media-row-main",

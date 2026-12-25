@@ -15,7 +15,7 @@ pub enum PillVariant {
 /// With `onclick` it's a tappable chip (a button); without, a plain badge.
 ///
 /// ```ignore
-/// Pill { label: theme.t("Holding", "In possesso"), tone: Tone::Gold }
+/// Pill { label: theme.t("Holding"), tone: Tone::Gold }
 /// Pill { label: "", value: "1,240", icon: rsx! { Coins { class: "size-3.5" } }, tone: Tone::Gold }
 /// Pill { label: "Nouns", selected: filter() == 0, onclick: move |_| filter.set(0) }
 /// ```

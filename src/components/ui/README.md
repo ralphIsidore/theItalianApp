@@ -13,7 +13,8 @@ and language in the settings drawer.
   `AppSettings` (`dark_mode`, `language`) and hands back ready-made Tailwind
   classes and text. Components never write a colour class themselves:
   `theme.surface()`, `theme.line()`, `theme.muted()`, `theme.tone(Tone::Gold).solid`,
-  and `theme.t("Back", "Indietro")` for words the component shows on its own.
+  and `theme.t("Back")` for words the component shows on its own: write the
+  English, and add the Italian to `data/strings/it.json`.
 - **Props aware.** Anything that differs between two uses (text, icon, tone,
   size, variant, child elements) is a prop with a sensible default. Icons are
   passed in as elements: `icon: rsx! { Volume2 { class: "size-5" } }`.

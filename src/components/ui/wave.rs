@@ -6,7 +6,7 @@ use super::theme::{use_theme, Size, Tone};
 /// `compare` for the native-vs-you view on Pronounce.
 ///
 /// ```ignore
-/// Wave { bars: native.clone(), label: "Native", compare: mine.clone(), compare_label: theme.t("You", "Tu"),
+/// Wave { bars: native.clone(), label: "Native", compare: mine.clone(), compare_label: theme.t("You"),
 ///        match_pct: 84, progress: position(), on_seek: move |p| seek(p) }
 /// ```
 #[component]
@@ -47,11 +47,11 @@ pub fn Wave(
         } else {
             theme.tone(Tone::Coral).fg
         };
-        (format!("text-[13px] font-bold {colour}"), format!("{m}% {}", theme.t("match", "di somiglianza")))
+        (format!("text-[13px] font-bold {colour}"), format!("{m}% {}", theme.t("match")))
     });
     let aria = match match_pct {
-        Some(m) => format!("{} {m}%", theme.t("Native and your recording, match", "Nativo e la tua registrazione, somiglianza")),
-        None => theme.t("Voice recording", "Registrazione vocale").to_string(),
+        Some(m) => format!("{} {m}%", theme.t("Native and your recording, match")),
+        None => theme.t("Voice recording").to_string(),
     };
 
     let main_fill = theme.tone(tone).fill;

@@ -96,9 +96,9 @@ pub fn Sentence(
         .collect();
 
     let legend = [
-        (good.fill, theme.t("clear", "chiaro")),
-        (close.fill, theme.t("close", "quasi")),
-        (miss.fill, theme.t("try again", "riprova")),
+        (good.fill, theme.t("clear")),
+        (close.fill, theme.t("close")),
+        (miss.fill, theme.t("try again")),
     ];
     let muted = theme.muted();
 

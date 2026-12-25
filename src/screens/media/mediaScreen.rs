@@ -2,15 +2,18 @@ use dioxus::prelude::*;
 use icons::{BookOpen, Film, Music};
 
 use crate::components::*; // TopTabs, Tab
+use crate::pages::*;      // BookPage, Musicpage, VideoPage
+use crate::state::provide_media_library;
 
 #[component]
 pub fn MediaScreen() -> Element {
+        provide_media_library(); // ← this line: gives Books / Music / Video their library
+
     let active = use_signal(|| 0);
     let tabs = vec![
-        Tab::new("Books", "Libri",  || rsx! { BookOpen { class: "size-5" } }),
-        Tab::new("Music", "Musica", || rsx! { Music { class: "size-5" } }),
-        Tab::new("Video", "Video",  || rsx! { Film { class: "size-5" } }),
-    ];
+Tab::new("Books", || rsx! { BookOpen { class: "size-5" } }),
+Tab::new("Music", || rsx! { Music { class: "size-5" } }),
+Tab::new("Video", || rsx! { Film { class: "size-5" } }),    ];
 
     rsx! {
         h1 { class: "p-4", "Media" }
@@ -20,14 +23,14 @@ pub fn MediaScreen() -> Element {
                 0 => rsx! {
                     BookPage {}
                 },
-                1 => rsx! {
-                    Musicpage {}
-
-                },
+                1 => rsx! {}, // divr {}
                 _ => rsx! {
+                    // div {}
                     VideoPage {}
                 },
             }
         }
     }
+
+    
 }

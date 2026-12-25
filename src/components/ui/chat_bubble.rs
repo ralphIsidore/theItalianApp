@@ -67,9 +67,9 @@ pub fn ChatBubble(
 
     let score_line = score.map(|s| {
         let (score_tone, default_note) = match s {
-            SpeechScore::Green => (Tone::Green, theme.t("Green · counts toward mastery", "Verde · conta per la padronanza")),
-            SpeechScore::Amber => (Tone::Gold, theme.t("Close · try once more", "Quasi · riprova ancora")),
-            SpeechScore::Red => (Tone::Coral, theme.t("Try again", "Riprova")),
+            SpeechScore::Green => (Tone::Green, theme.t("Green · counts toward mastery")),
+            SpeechScore::Amber => (Tone::Gold, theme.t("Close · try once more")),
+            SpeechScore::Red => (Tone::Coral, theme.t("Try again")),
         };
         let note = score_note.clone().unwrap_or_else(|| default_note.to_string());
         let colour = theme.tone(score_tone).fg;
@@ -78,8 +78,8 @@ pub fn ChatBubble(
 
     let hear_colour = if playing { c.fg } else { theme.muted() };
     let slow_colour = theme.muted();
-    let hear_label = theme.t("Hear it", "Ascolta");
-    let slow_label = theme.t("Slower", "Più lento");
+    let hear_label = theme.t("Hear it");
+    let slow_label = theme.t("Slower");
     let show_tools = !you && (on_hear.is_some() || on_slow.is_some());
 
     let body: Element = if pending {

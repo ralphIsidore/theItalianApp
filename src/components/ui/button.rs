@@ -13,7 +13,7 @@ pub enum ButtonVariant {
 /// One button for every press: text buttons, round speaker / mic buttons, "Practise it".
 ///
 /// ```ignore
-/// Button { label: theme.t("Practise it", "Esercitati"), tone: Tone::Green, full_width: true, onclick: move |_| start() }
+/// Button { label: theme.t("Practise it"), tone: Tone::Green, full_width: true, onclick: move |_| start() }
 /// Button { icon: rsx! { Volume2 { class: "size-5" } }, round: true, tone: Tone::Blue, active: playing(), aria_label: "Hear it" }
 /// ```
 #[component]

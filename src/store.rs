@@ -3,7 +3,8 @@
 //! Call `store::init()` once in `App` (it creates and fills the database on
 //! first launch). After that, any screen can read with:
 //!
-//!     let shelves = store::read(queries::vault_shelves).unwrap_or_default();
+//!     let shelves = store::read(data::vault_shelves).unwrap_or_default();      // the screen's own data.rs
+//!     let player  = store::read(shared_data::player).unwrap_or_default();      // shared reads
 //!
 //! Reads are quick (milliseconds). Writes go through `store::write` later,
 //! once practice starts recording results.
