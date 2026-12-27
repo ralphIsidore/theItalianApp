@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use icons::X;
 
-use crate::models::{use_model_manager, ModelStatus};
+use crate::downloads::{self, DownloadState};
+use crate::models::{model_dir, use_model_manager, ModelStatus};
 use crate::state::*; // Language, ModelKind, use_settings
 
 // ---------- edge-swipe drawer ----------
@@ -161,6 +162,11 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
                 }
             }
 
+            // download the model file from inside the app, where the app knows one
+            if downloads::model_file(kind).is_some() {
+                ModelDownload { kind, model_id: cfg.model_id.clone(), chip }
+            }
+
             // CPU threads: more is faster but uses more battery and gets the phone hot
             div { class: "flex items-center justify-between",
                 span { class: "text-sm", "Threads" }
@@ -187,6 +193,76 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
                         "+"
                     }
                 }
+            }
+        }
+    }
+}
+
+// ---------- downloading a model's file ----------
+
+/// Download button, progress bar, or "ready" line for one model's file.
+/// The download keeps going if Settings is closed.
+#[component]
+fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Element {
+    let dl = downloads::use_download();
+    let manager = use_model_manager();
+    let settings = use_settings();
+
+    // when this model's file arrives, load it (if the model is turned on)
+    use_effect(move || {
+        if dl() == DownloadState::Done(kind) {
+            let cfg = settings.peek().models.get(kind).clone();
+            if cfg.enabled {
+                manager.load(kind, cfg);
+            }
+        }
+    });
+
+    let Some(file) = downloads::model_file(kind) else { return rsx! {} };
+    let Some(dir) = model_dir(&model_id) else {
+        return rsx! { p { class: "text-sm opacity-70", "Couldn't find the app's data folder." } };
+    };
+    let have = downloads::is_downloaded(kind, &dir);
+    let state = dl();
+    let busy_elsewhere = matches!(state, DownloadState::Running { kind: k, .. } if k != kind);
+    // what to show: progress, an error, "ready", or the button
+    let progress = match &state {
+        DownloadState::Running { kind: k, done, total } if *k == kind => Some((
+            (state.fraction().unwrap_or(0.0) * 100.0).round(),
+            downloads::progress_label(*done, *total),
+        )),
+        _ => None,
+    };
+    let failed = match &state {
+        DownloadState::Failed(k, e) if *k == kind => Some(e.clone()),
+        _ => None,
+    };
+    let retry_dir = dir.clone();
+
+    rsx! {
+        div { class: "space-y-2",
+            if let Some((pct, label)) = progress {
+                div { class: "h-2 w-full rounded-full overflow-hidden {chip}",
+                    div { class: "h-full bg-green-600 transition-all", style: "width: {pct}%" }
+                }
+                p { class: "text-sm opacity-70", "Downloading… {label}" }
+            } else if let Some(e) = failed {
+                p { class: "text-sm text-red-500 break-words", "{e}" }
+                button {
+                    class: "px-3 py-1 rounded text-sm bg-green-600 text-white",
+                    onclick: move |_| downloads::start(dl, kind, retry_dir.clone()),
+                    "Try again"
+                }
+            } else if have {
+                p { class: "text-sm opacity-70", "Model file ready · {file.source}" }
+            } else {
+                button {
+                    class: "px-3 py-1 rounded text-sm bg-green-600 text-white disabled:opacity-50",
+                    disabled: busy_elsewhere,
+                    onclick: move |_| downloads::start(dl, kind, dir.clone()),
+                    "Download model · {file.size_label}"
+                }
+                p { class: "text-xs opacity-60", "{file.source}" }
             }
         }
     }

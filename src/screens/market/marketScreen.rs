@@ -1,10 +1,646 @@
-use dioxus::prelude::*;
+//! The Market tab: what the merchant wants today, your bag, selling, and the shop.
+//! All text is English here; the Italian comes from data/strings/it.json.
 
+use dioxus::prelude::*;
+use icons::{
+    BookMarked, BookOpen, Check, Coins, Flame, Gift, HandCoins, LifeBuoy, Mic, Package, Palette, Pin,
+    ScrollText, ShoppingBag, Sparkles, Store, Zap,
+};
+
+use super::data::{self, BuyResult, HotItem, InventoryItem, ShopItem, WishItem, KINDS};
+use crate::app_data::{use_app_data, AppData};
+use crate::components::*;
+use crate::store;
+
+/// Put a number into a translated line such as "{n} coins".
+fn fill(template: &str, n: u32) -> String {
+    template.replace("{n}", &n.to_string())
+}
+
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "object" => "Objects",
+        "scroll" => "Scrolls",
+        _ => "Energy",
+    }
+}
+
+fn kind_tone(kind: &str) -> Tone {
+    match kind {
+        "object" => Tone::Blue,
+        "scroll" => Tone::Purple,
+        _ => Tone::Gold,
+    }
+}
+
+fn kind_icon(kind: &str) -> Element {
+    match kind {
+        "object" => rsx! {
+            Package { class: "size-5" }
+        },
+        "scroll" => rsx! {
+            ScrollText { class: "size-5" }
+        },
+        _ => rsx! {
+            Zap { class: "size-5" }
+        },
+    }
+}
+
+/// Shop sections, in order: (category, heading, tone).
+const SHOP_SECTIONS: [(&str, &str, Tone); 7] = [
+    ("lootBox", "Loot box", Tone::Coral),
+    ("extraGeneration", "Extra generations", Tone::Pink),
+    ("lifeline", "Lifelines", Tone::Green),
+    ("voice", "Narrator voices", Tone::Blue),
+    ("theme", "Themes", Tone::Purple),
+    ("phrase_pack", "Phrase packs", Tone::Gold),
+    ("bonus_chapter", "Bonus chapters", Tone::Coral),
+];
+
+fn shop_icon(category: &str) -> Element {
+    match category {
+        "lootBox" => rsx! {
+            Gift { class: "size-5" }
+        },
+        "extraGeneration" => rsx! {
+            Sparkles { class: "size-5" }
+        },
+        "lifeline" => rsx! {
+            LifeBuoy { class: "size-5" }
+        },
+        "voice" => rsx! {
+            Mic { class: "size-5" }
+        },
+        "theme" => rsx! {
+            Palette { class: "size-5" }
+        },
+        "phrase_pack" => rsx! {
+            BookOpen { class: "size-5" }
+        },
+        _ => rsx! {
+            BookMarked { class: "size-5" }
+        },
+    }
+}
+
+fn tabs() -> Vec<Tab> {
+    vec![
+        Tab::new("Bag", || rsx! { ShoppingBag { class: "size-5" } }),
+        Tab::new("Sell", || rsx! { HandCoins { class: "size-5" } }),
+        Tab::new("Shop", || rsx! { Store { class: "size-5" } }),
+    ]
+}
+
+/// What only this screen reads. Coins and the bag live in AppData.
+#[derive(Clone, Copy)]
+struct MarketData {
+    hot: Signal<Vec<HotItem>>,
+    shop: Signal<Vec<ShopItem>>,
+    wishes: Signal<Vec<WishItem>>,
+}
+
+impl MarketData {
+    fn reload(self, app: AppData) {
+        let MarketData { mut hot, mut shop, mut wishes } = self;
+        hot.set(store::read(data::hot_today).unwrap_or_default());
+        shop.set(store::read(data::shop).unwrap_or_default());
+        wishes.set(store::read(data::wishlist).unwrap_or_default());
+        app.refresh_after_market();
+    }
+}
 
 #[component]
-pub fn MarketScreen() -> Element{
-    rsx!{
+pub fn MarketScreen() -> Element {
+    let theme = use_theme();
+    let app = use_app_data();
+    let mut tab = use_signal(|| 0usize);
+    let mut flash = use_signal(|| None::<String>);
+    let market = MarketData {
+        hot: use_signal(Vec::new),
+        shop: use_signal(Vec::new),
+        wishes: use_signal(Vec::new),
+    };
 
-        p { class: "p-4", "Market" }
+    // first open of the day writes today's prices; then read everything
+    use_effect(move || {
+        store::write(data::ensure_prices_today);
+        market.reload(app);
+    });
+
+    let coins = app.player.read().coins;
+    let bag = app.inventory.read().clone();
+    let hot = market.hot.read().clone();
+
+    // ── actions ──
+    let sell = move |(kind, term, n): (String, String, u32)| {
+        let earned = store::write(|tx| data::sell(tx, &kind, &term, n)).unwrap_or(0);
+        flash.set(Some(fill(theme.t("Sold for {n} coins"), earned)));
+        market.reload(app);
+    };
+    let sell_all = move |kind: Option<String>| {
+        let earned = store::write(|tx| data::sell_all(tx, kind.as_deref())).unwrap_or(0);
+        flash.set(Some(fill(theme.t("Sold for {n} coins"), earned)));
+        market.reload(app);
+    };
+    let buy = move |key: String| {
+        let line = match store::write(|tx| data::buy(tx, &key)) {
+            Some(BuyResult::Bought) => theme.t("Bought!"),
+            Some(BuyResult::NotEnoughCoins) => theme.t("Not enough coins"),
+            Some(BuyResult::AlreadyOwned) => theme.t("Owned"),
+            _ => theme.t("Coming soon"),
+        };
+        flash.set(Some(line.to_string()));
+        market.reload(app);
+    };
+    let pin = move |key: String| {
+        if store::write(|tx| data::toggle_pin(tx, &key)) == Some(false) {
+            flash.set(Some(theme.t("Your wishlist is full").to_string()));
+        }
+        market.reload(app);
+    };
+
+    let hot_subtitle = if hot.is_empty() {
+        theme.t("Master words to see what the merchant wants today")
+    } else {
+        theme.t("Practise these for extra coins")
+    };
+
+    rsx! {
+        div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
+            ScreenHeader {
+                title: theme.t("Market"),
+                size: Size::Lg,
+                trailing: rsx! {
+                    Pill {
+                        label: "",
+                        value: coins.to_string(),
+                        icon: rsx! {
+                            Coins { class: "size-3.5" }
+                        },
+                        tone: Tone::Gold,
+                    }
+                },
+            }
+
+            div { class: "px-4 pb-4",
+                Card {
+                    tone: Tone::Coral,
+                    variant: CardVariant::Tinted,
+                    icon: rsx! {
+                        Flame { class: "size-5" }
+                    },
+                    kicker: theme.t("Hot today"),
+                    subtitle: hot_subtitle,
+                    if !hot.is_empty() {
+                        div { class: "flex flex-wrap gap-2 mt-3",
+                            for h in hot {
+                                Pill {
+                                    label: h.text.clone(),
+                                    value: fill(theme.t("{n} coins"), h.price),
+                                    icon: kind_icon(&h.item_kind),
+                                    tone: Tone::Coral,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            TopTabs { tabs: tabs(), active: tab }
+
+            div { class: "px-4 pt-4 flex flex-col gap-4",
+                {
+                    match tab() {
+                        0 => rsx! {
+                            BagView { items: bag }
+                        },
+                        1 => rsx! {
+                            SellView { items: bag, on_sell: sell, on_sell_all: sell_all }
+                        },
+                        _ => rsx! {
+                            ShopView {
+                                items: market.shop.read().clone(),
+                                wishes: market.wishes.read().clone(),
+                                coins,
+                                on_buy: buy,
+                                on_pin: pin,
+                            }
+                        },
+                    }
+                }
+            }
+
+            if let Some(line) = flash() {
+                div { class: "fixed inset-x-4 bottom-24 z-40 max-w-lg mx-auto",
+                    Card {
+                        tone: Tone::Gold,
+                        variant: CardVariant::Tinted,
+                        size: Size::Sm,
+                        icon: rsx! {
+                            Check { class: "size-5" }
+                        },
+                        title: line,
+                        on_dismiss: move |_| flash.set(None),
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─── Bag ───────────────────────────────────────────────────────────────────
+
+#[component]
+fn BagView(items: Vec<InventoryItem>) -> Element {
+    let theme = use_theme();
+
+    if items.is_empty() {
+        return rsx! {
+            Card {
+                icon: rsx! {
+                    ShoppingBag { class: "size-5" }
+                },
+                title: theme.t("Your bag is empty"),
+                subtitle: theme.t("Mastered words drop items when you practise them. Sell them here."),
+            }
+        };
+    }
+
+    let worth: u32 = items.iter().filter_map(|i| i.value).sum();
+
+    rsx! {
+        div { class: "flex items-baseline justify-between",
+            span { class: format!("text-sm {}", theme.muted()), {theme.t("Worth today")} }
+            span { class: format!("text-lg font-bold {}", theme.tone(Tone::Gold).fg),
+                {fill(theme.t("{n} coins"), worth)}
+            }
+        }
+        for kind in KINDS {
+            KindSection {
+                kind: kind.to_string(),
+                items: items.clone(),
+                selling: false,
+            }
+        }
+    }
+}
+
+/// One kind (objects, scrolls or energy): a heading and its stacks.
+/// With `selling`, each row has Sell 1 / Sell all buttons.
+#[component]
+fn KindSection(
+    kind: String,
+    items: Vec<InventoryItem>,
+    selling: bool,
+    #[props(default)] on_sell: EventHandler<(String, String, u32)>,
+    #[props(default)] on_sell_all: EventHandler<Option<String>>,
+) -> Element {
+    let theme = use_theme();
+    let stacks: Vec<InventoryItem> = items.into_iter().filter(|i| i.item_kind == kind).collect();
+    if stacks.is_empty() {
+        return rsx! {};
+    }
+    let tone = kind_tone(&kind);
+    let total: u32 = stacks.iter().filter_map(|i| i.value).sum();
+    let kind_for_all = kind.clone();
+
+    rsx! {
+        section { class: "flex flex-col gap-2",
+            div { class: "flex items-center gap-2",
+                span { class: theme.tone(tone).fg, {kind_icon(&kind)} }
+                h3 { class: "font-bold flex-1", {theme.t(kind_label(&kind))} }
+                if selling {
+                    Button {
+                        label: theme.t("Sell all"),
+                        variant: ButtonVariant::Outline,
+                        tone,
+                        size: Size::Sm,
+                        onclick: move |_| on_sell_all.call(Some(kind_for_all.clone())),
+                    }
+                } else {
+                    span { class: format!("text-sm {}", theme.muted()),
+                        {fill(theme.t("{n} coins"), total)}
+                    }
+                }
+            }
+            for item in stacks {
+                ItemRow { item: item.clone(), selling, on_sell }
+            }
+        }
+    }
+}
+
+#[component]
+fn ItemRow(item: InventoryItem, selling: bool, #[props(default)] on_sell: EventHandler<(String, String, u32)>) -> Element {
+    let theme = use_theme();
+    let price = item.unit_price.unwrap_or(0);
+    let meta = format!("× {} · {}", item.quantity, fill(theme.t("{n} each"), price));
+    let (k1, t1) = (item.item_kind.clone(), item.term_id.clone());
+    let (k2, t2, all) = (item.item_kind.clone(), item.term_id.clone(), item.quantity);
+        let value_icon = if item.is_hot { rsx! {
+            Flame { class: "size-3.5" }
+        } } else { rsx! {
+            Coins { class: "size-3.5" }
+        } };
+    let value_tone = if item.is_hot { Tone::Coral } else { Tone::Gold };
+
+    rsx! {
+        ListRow {
+            thumb_icon: kind_icon(&item.item_kind),
+            thumb_tone: kind_tone(&item.item_kind),
+            title: item.text.clone(),
+            meta,
+            trailing: rsx! {
+                if selling {
+                    div { class: "flex items-center gap-2",
+                        Button {
+                            label: theme.t("Sell 1"),
+                            variant: ButtonVariant::Outline,
+                            size: Size::Sm,
+                            onclick: move |_| on_sell.call((k1.clone(), t1.clone(), 1)),
+                        }
+                        if all > 1 {
+                            Button {
+                                label: theme.t("All"),
+                                size: Size::Sm,
+                                onclick: move |_| on_sell.call((k2.clone(), t2.clone(), all)),
+                            }
+                        }
+                    }
+                } else {
+                    Pill {
+                        label: "",
+                        value: fill(theme.t("{n} coins"), item.value.unwrap_or(0)),
+                        icon: value_icon,
+                        tone: value_tone,
+                    }
+                }
+            },
+        }
+    }
+}
+
+// ─── Sell ──────────────────────────────────────────────────────────────────
+
+#[component]
+fn SellView(
+    items: Vec<InventoryItem>,
+    on_sell: EventHandler<(String, String, u32)>,
+    on_sell_all: EventHandler<Option<String>>,
+) -> Element {
+    let theme = use_theme();
+    // selling everything takes two taps
+    let mut confirm = use_signal(|| false);
+
+    if items.is_empty() {
+        return rsx! {
+            Card {
+                icon: rsx! {
+                    HandCoins { class: "size-5" }
+                },
+                title: theme.t("Nothing to sell yet"),
+                subtitle: theme.t("Mastered words drop items when you practise them. Sell them here."),
+            }
+        };
+    }
+
+    let worth: u32 = items.iter().filter_map(|i| i.value).sum();
+    let action = if confirm() { theme.t("Tap again to sell everything") } else { theme.t("Sell everything") };
+        let action_tone = if confirm() { Tone::Coral } else { Tone::Gold };
+
+    rsx! {
+        Card {
+            tone: Tone::Gold,
+            variant: CardVariant::Tinted,
+            icon: rsx! {
+                Coins { class: "size-5" }
+            },
+            kicker: theme.t("Worth today"),
+            title: fill(theme.t("{n} coins"), worth),
+            action_label: action,
+            action_tone,
+            on_action: move |_| {
+                if confirm() {
+                    confirm.set(false);
+                    on_sell_all.call(None);
+                } else {
+                    confirm.set(true);
+                }
+            },
+        }
+        for kind in KINDS {
+            KindSection {
+                kind: kind.to_string(),
+                items: items.clone(),
+                selling: true,
+                on_sell,
+                on_sell_all,
+            }
+        }
+    }
+}
+
+// ─── Shop ──────────────────────────────────────────────────────────────────
+
+#[component]
+fn ShopView(
+    items: Vec<ShopItem>,
+    wishes: Vec<WishItem>,
+    coins: u32,
+    on_buy: EventHandler<String>,
+    on_pin: EventHandler<String>,
+) -> Element {
+    let theme = use_theme();
+
+    rsx! {
+        section { class: "flex flex-col gap-2",
+            div { class: "flex items-center gap-2",
+                span { class: theme.tone(Tone::Gold).fg,
+                    Pin { class: "size-5" }
+                }
+                h3 { class: "font-bold", {theme.t("Wishlist")} }
+            }
+            if wishes.is_empty() {
+                p { class: format!("text-sm {}", theme.muted()),
+                    {theme.t("Pin things in the shop to save up for them.")}
+                }
+            }
+            for wish in wishes {
+                WishCard { wish: wish.clone(), coins, on_buy }
+            }
+        }
+
+        for (category , heading , tone) in SHOP_SECTIONS {
+            ShopSection {
+                category: category.to_string(),
+                heading: heading.to_string(),
+                tone,
+                items: items.iter().filter(|i| i.category == category).cloned().collect::<Vec<_>>(),
+                coins,
+                on_buy,
+                on_pin,
+            }
+        }
+    }
+}
+
+#[component]
+fn WishCard(wish: WishItem, coins: u32, on_buy: EventHandler<String>) -> Element {
+    let theme = use_theme();
+    let item = &wish.item;
+    let ready = wish.to_go == 0;
+        let variant = if ready { CardVariant::Tinted } else { CardVariant::Plain };
+    let name = if item.category == "lootBox" || item.category == "extraGeneration" || item.category == "lifeline" {
+        theme.t(&item.name).to_string()
+    } else {
+        item.name.clone()
+    };
+    let subtitle = if ready { theme.t("Ready to buy").to_string() } else { fill(theme.t("{n} coins to go"), wish.to_go) };
+    let plan = if ready || wish.plan.is_empty() {
+        None
+    } else {
+        let steps: Vec<String> = wish.plan.iter().map(|s| format!("{} × {}", s.quantity, s.text)).collect();
+        Some(format!("{} {}", theme.t("Fastest: sell"), steps.join(", ")))
+    };
+    let progress = if item.price == 0 { 1.0 } else { (coins as f32 / item.price as f32).min(1.0) };
+    let key = item.key.clone();
+
+    rsx! {
+        Card {
+            tone: Tone::Gold,
+            variant,
+            icon: shop_icon(&item.category),
+            title: name,
+            subtitle,
+            badge: rsx! {
+                Pill {
+                    label: "",
+                    value: fill(theme.t("{n} coins"), item.price),
+                    tone: Tone::Gold,
+                    size: Size::Sm,
+                }
+            },
+            div { class: "flex flex-col gap-2 mt-3",
+                Progress { value: progress, tone: Tone::Gold }
+                if let Some(line) = plan {
+                    p { class: format!("text-sm {}", theme.muted()), "{line}" }
+                }
+                if ready && item.on_sale {
+                    Button {
+                        label: theme.t("Buy"),
+                        icon: rsx! {
+                            Coins { class: "size-4" }
+                        },
+                        full_width: true,
+                        onclick: move |_| on_buy.call(key.clone()),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ShopSection(
+    category: String,
+    heading: String,
+    tone: Tone,
+    items: Vec<ShopItem>,
+    coins: u32,
+    on_buy: EventHandler<String>,
+    on_pin: EventHandler<String>,
+) -> Element {
+    let theme = use_theme();
+    if items.is_empty() {
+        return rsx! {};
+    }
+
+    rsx! {
+        section { class: "flex flex-col gap-2",
+            div { class: "flex items-center gap-2",
+                span { class: theme.tone(tone).fg, {shop_icon(&category)} }
+                h3 { class: "font-bold", {theme.t(&heading)} }
+            }
+            for item in items {
+                ShopRow {
+                    item: item.clone(),
+                    tone,
+                    coins,
+                    on_buy,
+                    on_pin,
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>, on_pin: EventHandler<String>) -> Element {
+    let theme = use_theme();
+    // unlockables have Italian names; the rest are English labels to translate
+    let name = if item.category == "lootBox" || item.category == "extraGeneration" || item.category == "lifeline" {
+        theme.t(&item.name).to_string()
+    } else {
+        item.name.clone()
+    };
+    let meta = if !item.on_sale {
+        theme.t("Coming soon").to_string()
+    } else if item.owned {
+        theme.t("Owned").to_string()
+    } else if coins < item.price {
+        fill(theme.t("{n} coins to go"), item.price - coins)
+    } else {
+        fill(theme.t("{n} coins"), item.price)
+    };
+    let can_buy = item.on_sale && !item.owned && coins >= item.price;
+    let (buy_key, pin_key) = (item.key.clone(), item.key.clone());
+    let pin_label = if item.pinned { theme.t("Unpin") } else { theme.t("Pin") };
+
+    rsx! {
+        ListRow {
+            thumb_icon: shop_icon(&item.category),
+            thumb_tone: tone,
+            title: name,
+            meta,
+            disabled: !item.on_sale,
+            trailing: rsx! {
+                div { class: "flex items-center gap-2",
+                    if !item.owned {
+                        Button {
+                            icon: rsx! {
+                                Pin { class: "size-4" }
+                            },
+                            variant: ButtonVariant::Ghost,
+                            tone: Tone::Gold,
+                            size: Size::Sm,
+                            round: true,
+                            active: item.pinned,
+                            aria_label: pin_label,
+                            onclick: move |_| on_pin.call(pin_key.clone()),
+                        }
+                    }
+                    if item.owned {
+                        Pill {
+                            label: theme.t("Owned"),
+                            icon: rsx! {
+                                Check { class: "size-3.5" }
+                            },
+                            tone: Tone::Green,
+                        }
+                    } else {
+                        Button {
+                            label: item.price.to_string(),
+                            icon: rsx! {
+                                Coins { class: "size-4" }
+                            },
+                            size: Size::Sm,
+                            disabled: !can_buy,
+                            onclick: move |_| on_buy.call(buy_key.clone()),
+                        }
+                    }
+                }
+            },
+        }
     }
 }

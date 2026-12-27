@@ -1,0 +1,389 @@
+//! The mastery loop: record one practice answer and move the learner forward.
+//!
+//! A screen calls it inside a transaction:
+//! `store::write(|tx| progress::record_answer(tx, &answer))`, then
+//! `data.refresh_after_practice()`.
+//!
+//! What one answer does: saves a `practice_events` row, adds points to the term,
+//! moves it to familiar or mastered (never back), unlocks phrases whose words are
+//! all known, adds stat points and XP, and refreshes the readiness of books that
+//! use any term whose status changed. Every number comes from settings.json.
+
+use std::sync::OnceLock;
+
+use rusqlite::{params, OptionalExtension, Result, Transaction};
+use serde_json::Value;
+
+const SETTINGS_JSON: &str = include_str!("./data/settings.json");
+
+fn rules() -> &'static Value {
+    static SETTINGS: OnceLock<Value> = OnceLock::new();
+    &SETTINGS.get_or_init(|| serde_json::from_str(SETTINGS_JSON).unwrap_or(Value::Null))["rules"]
+}
+
+fn num(v: &Value, fallback: f64) -> f64 {
+    v.as_f64().unwrap_or(fallback)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Track {
+    Understanding,
+    Speaking,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AnswerResult {
+    Correct,
+    Incorrect,
+    Skipped,
+    Green,
+    Yellow,
+    Red,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Answer {
+    pub term_id: String,
+    /// e.g. "match.word_picture", "listen_tap", "pronounce.repeat"
+    pub activity: String,
+    pub track: Track,
+    pub result: AnswerResult,
+    /// part of the new slice of a round
+    pub was_new: bool,
+    pub response_ms: Option<u32>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Outcome {
+    /// understanding points added to the answered term
+    pub points_added: f32,
+    /// (term id, "familiar" or "mastered") for every term that moved up
+    pub status_changes: Vec<(String, String)>,
+    pub xp_added: f32,
+    /// stats that went up a level: "voice", "reading" or "ear"
+    pub stat_level_ups: Vec<String>,
+    pub player_level_up: bool,
+}
+
+fn status_rank(s: &str) -> u8 {
+    match s {
+        "mastered" => 2,
+        "familiar" => 1,
+        _ => 0,
+    }
+}
+
+/// The place an activity counts as: the part before the first '.'.
+pub fn place(activity: &str) -> &str {
+    activity.split('.').next().unwrap_or(activity)
+}
+
+/// The stat an activity feeds: the exact activity first, then its place.
+pub fn stat_for(activity: &str) -> Option<String> {
+    let sources = rules()["stats"]["sources"].as_object()?;
+    for key in [activity, place(activity)] {
+        for (stat, list) in sources {
+            if list.as_array().map(|a| a.iter().any(|v| v.as_str() == Some(key))).unwrap_or(false) {
+                return Some(stat.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Points needed for the next level: round(base × level ^ exponent).
+pub fn level_cost(curve: &Value, level: i64) -> f64 {
+    (num(&curve["base"], 20.0) * (level.max(1) as f64).powf(num(&curve["exponent"], 1.4))).round()
+}
+
+fn now(tx: &Transaction) -> Result<String> {
+    tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |r| r.get(0))
+}
+
+fn ensure_progress(tx: &Transaction, term_id: &str, at: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO term_progress (term_id, status, updated_at) VALUES (?1, 'locked', ?2)",
+        params![term_id, at],
+    )?;
+    Ok(())
+}
+
+struct Progress {
+    status: String,
+    points: f64,
+    contexts: i64,
+    greens: i64,
+}
+
+fn progress_of(tx: &Transaction, term_id: &str) -> Result<Progress> {
+    tx.query_row(
+        "SELECT status, understanding_points, distinct_contexts, speaking_greens FROM term_progress WHERE term_id = ?1",
+        params![term_id],
+        |r| Ok(Progress { status: r.get(0)?, points: r.get(1)?, contexts: r.get(2)?, greens: r.get(3)? }),
+    )
+}
+
+/// Move a term forward to `to` (never back). Returns true if it moved.
+fn promote(tx: &Transaction, term_id: &str, to: &str, via: &str, at: &str) -> Result<bool> {
+    let current: String = tx.query_row("SELECT status FROM term_progress WHERE term_id = ?1", params![term_id], |r| r.get(0))?;
+    if status_rank(to) <= status_rank(&current) {
+        return Ok(false);
+    }
+    if to == "familiar" {
+        tx.execute(
+            "UPDATE term_progress SET status = 'familiar', familiar_via = ?1, familiar_at = ?2, updated_at = ?2 WHERE term_id = ?3",
+            params![via, at, term_id],
+        )?;
+    } else {
+        // jumping straight to mastered also fills in familiar
+        tx.execute(
+            "UPDATE term_progress SET status = 'mastered', mastered_via = ?1, mastered_at = ?2,
+                    familiar_via = COALESCE(familiar_via, ?1), familiar_at = COALESCE(familiar_at, ?2), updated_at = ?2
+             WHERE term_id = ?3",
+            params![via, at, term_id],
+        )?;
+    }
+    Ok(true)
+}
+
+/// The status a term's own numbers earn.
+fn earned_status(ty: &str, p: &Progress) -> &'static str {
+    let m = &rules()["mastery"];
+    let r = &m[ty];
+    let familiar_at = num(&r["familiarAtPoints"], 5.0);
+    let mastered_at = num(&r["masteredAtPoints"], 10.0);
+    let contexts = num(&m["minDistinctContextsForMastery"], 3.0) as i64;
+    let greens = num(&m["speakingGreensForMastery"], 5.0) as i64;
+    if p.points >= mastered_at && p.contexts >= contexts && p.greens >= greens {
+        "mastered"
+    } else if p.points >= familiar_at {
+        "familiar"
+    } else {
+        "locked"
+    }
+}
+
+/// Phrases containing this word that now have every word known.
+fn unlock_phrases(tx: &Transaction, word_id: &str, at: &str, changes: &mut Vec<(String, String)>) -> Result<()> {
+    let phrases: Vec<(String, String)> = tx
+        .prepare(
+            "SELECT DISTINCT t.id, t.type FROM term_components c JOIN terms t ON t.id = c.phrase_term_id
+             WHERE c.word_term_id = ?1",
+        )?
+        .query_map(params![word_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_>>()?;
+
+    for (phrase, ty) in phrases {
+        if rules()["mastery"][ty.as_str()]["unlockByComponents"].as_bool() != Some(true) {
+            continue;
+        }
+        // the weakest component decides: helpers always count as mastered
+        let weakest: i64 = tx.query_row(
+            "SELECT MIN(CASE WHEN w.type = 'helper' THEN 2
+                             WHEN p.status = 'mastered' THEN 2
+                             WHEN p.status = 'familiar' THEN 1 ELSE 0 END)
+             FROM term_components c JOIN terms w ON w.id = c.word_term_id
+             LEFT JOIN term_progress p ON p.term_id = w.id
+             WHERE c.phrase_term_id = ?1",
+            params![phrase],
+            |r| r.get(0),
+        )?;
+        let to = match weakest {
+            2 => "mastered",
+            1 => "familiar",
+            _ => continue,
+        };
+        ensure_progress(tx, &phrase, at)?;
+        if promote(tx, &phrase, to, "components", at)? {
+            changes.push((phrase, to.to_string()));
+        }
+    }
+    Ok(())
+}
+
+fn add_xp(tx: &Transaction, source: &str, ref_type: &str, ref_id: &str, at: &str, total: &mut f64) -> Result<()> {
+    let xp = num(&rules()["playerLevel"]["xp"][source], 0.0);
+    if xp <= 0.0 {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO xp_events (source, xp, multiplier, ref_type, ref_id, at) VALUES (?1, ?2, 1.0, ?3, ?4, ?5)",
+        params![source, xp, ref_type, ref_id, at],
+    )?;
+    *total += xp;
+    Ok(())
+}
+
+/// Record one answer. See the top of the file.
+pub fn record_answer(tx: &Transaction, answer: &Answer) -> Result<Outcome> {
+    let mut out = Outcome::default();
+    let ty: Option<String> = tx
+        .query_row("SELECT type FROM terms WHERE id = ?1", params![answer.term_id], |r| r.get(0))
+        .optional()?;
+    let Some(ty) = ty else { return Ok(out) };
+    if ty == "helper" {
+        return Ok(out); // helpers are never practised
+    }
+    let at = now(tx)?;
+
+    let understanding_hit = answer.track == Track::Understanding && answer.result == AnswerResult::Correct;
+    let speaking_hit = answer.track == Track::Speaking && answer.result == AnswerResult::Green;
+    let points = if understanding_hit { num(&rules()["mastery"][ty.as_str()]["pointsPerHit"], 1.0) } else { 0.0 };
+
+    // 1. the diary
+    let track = match answer.track {
+        Track::Understanding => "understanding",
+        Track::Speaking => "speaking",
+    };
+    let result = format!("{:?}", answer.result).to_lowercase();
+    tx.execute(
+        "INSERT INTO practice_events (term_id, activity, track, result, points, was_new, response_ms, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![answer.term_id, answer.activity, track, result, points, answer.was_new as i64, answer.response_ms, at],
+    )?;
+    let event_id = tx.last_insert_rowid().to_string();
+    if !understanding_hit && !speaking_hit {
+        return Ok(out);
+    }
+
+    // 2. the term's numbers
+    ensure_progress(tx, &answer.term_id, &at)?;
+    if understanding_hit {
+        tx.execute(
+            "UPDATE term_progress SET understanding_points = understanding_points + ?1,
+                    first_hit_at = COALESCE(first_hit_at, ?2), last_hit_at = ?2, updated_at = ?2
+             WHERE term_id = ?3",
+            params![points, at, answer.term_id],
+        )?;
+        // places: distinct counting places among correct understanding answers
+        let places: Vec<String> = tx
+            .prepare(
+                "SELECT DISTINCT activity FROM practice_events
+                 WHERE term_id = ?1 AND track = 'understanding' AND result = 'correct'",
+            )?
+            .query_map(params![answer.term_id], |r| r.get(0))?
+            .collect::<Result<_>>()?;
+        let counting = rules()["contexts"]["countAsContext"].as_array().cloned().unwrap_or_default();
+        let mut distinct: Vec<&str> = places
+            .iter()
+            .map(|a| place(a))
+            .filter(|p| counting.iter().any(|c| c.as_str() == Some(*p)))
+            .collect();
+        distinct.sort();
+        distinct.dedup();
+        tx.execute(
+            "UPDATE term_progress SET distinct_contexts = ?1 WHERE term_id = ?2",
+            params![distinct.len() as i64, answer.term_id],
+        )?;
+        out.points_added = points as f32;
+    }
+    if speaking_hit {
+        tx.execute(
+            "UPDATE term_progress SET speaking_greens = speaking_greens + 1, updated_at = ?1 WHERE term_id = ?2",
+            params![at, answer.term_id],
+        )?;
+    }
+
+    // 3. status, only forward
+    let p = progress_of(tx, &answer.term_id)?;
+    let earned = earned_status(&ty, &p);
+    if status_rank(earned) > status_rank(&p.status) && promote(tx, &answer.term_id, earned, "hits", &at)? {
+        out.status_changes.push((answer.term_id.clone(), earned.to_string()));
+    }
+
+    // 4. phrases unlocked by their words
+    if ty == "word" && !out.status_changes.is_empty() {
+        unlock_phrases(tx, &answer.term_id, &at, &mut out.status_changes)?;
+    }
+
+    // 5. stat points
+    let mut xp = 0.0;
+    if let Some(stat) = stat_for(&answer.activity) {
+        let s = &rules()["stats"];
+        let gain = if understanding_hit { num(&s["pointsPerHit"], 1.0) } else { num(&s["pointsPerGreenSentence"], 3.0) };
+        tx.execute(
+            "INSERT INTO stats (stat, level, points, total, updated_at) VALUES (?1, 1, 0, 0, ?2)
+             ON CONFLICT(stat) DO NOTHING",
+            params![stat, at],
+        )?;
+        tx.execute(
+            "UPDATE stats SET points = points + ?1, total = total + ?1, updated_at = ?2 WHERE stat = ?3",
+            params![gain, at, stat],
+        )?;
+        let (mut level, mut pts): (i64, f64) =
+            tx.query_row("SELECT level, points FROM stats WHERE stat = ?1", params![stat], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut ups = 0;
+        while pts >= level_cost(&s["levelCurve"], level) {
+            pts -= level_cost(&s["levelCurve"], level);
+            level += 1;
+            ups += 1;
+        }
+        if ups > 0 {
+            tx.execute("UPDATE stats SET level = ?1, points = ?2 WHERE stat = ?3", params![level, pts, stat])?;
+            for _ in 0..ups {
+                add_xp(tx, "stat_level_up", "stat", &stat, &at, &mut xp)?;
+                out.stat_level_ups.push(stat.clone());
+            }
+        }
+    }
+
+    // 6. XP
+    if understanding_hit {
+        add_xp(tx, "hit", "practice_event", &event_id, &at, &mut xp)?;
+    }
+    if speaking_hit {
+        add_xp(tx, "green_sentence", "practice_event", &event_id, &at, &mut xp)?;
+    }
+    for (term, status) in &out.status_changes {
+        let source = if status == "mastered" { "term_mastered" } else { "term_familiar" };
+        add_xp(tx, source, "term", term, &at, &mut xp)?;
+    }
+    if xp > 0.0 {
+        tx.execute("UPDATE player SET xp = xp + ?1, xp_total = xp_total + ?1 WHERE id = 1", params![xp])?;
+        let curve = &rules()["playerLevel"]["levelCurve"];
+        let (mut level, mut have): (i64, f64) =
+            tx.query_row("SELECT level, xp FROM player WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let start = level;
+        while have >= level_cost(curve, level) {
+            have -= level_cost(curve, level);
+            level += 1;
+        }
+        if level > start {
+            tx.execute("UPDATE player SET level = ?1, xp = ?2 WHERE id = 1", params![level, have])?;
+            out.player_level_up = true;
+        }
+    }
+    out.xp_added = xp as f32;
+
+    // 7. books that use a term that moved up
+    for (term, _) in &out.status_changes {
+        crate::library::refresh_readiness_for_term(tx, term)?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_are_the_part_before_the_dot() {
+        assert_eq!(place("match.word_picture"), "match");
+        assert_eq!(place("listen_tap"), "listen_tap");
+    }
+
+    #[test]
+    fn stats_come_from_the_rules() {
+        assert_eq!(stat_for("match.word_picture").as_deref(), Some("reading"));
+        assert_eq!(stat_for("listen_tap").as_deref(), Some("ear"));
+        assert_eq!(stat_for("pronounce.repeat").as_deref(), Some("voice"));
+        assert_eq!(stat_for("nothing"), None);
+    }
+
+    #[test]
+    fn level_costs_follow_the_curve() {
+        let curve = serde_json::json!({ "base": 20, "exponent": 1.4 });
+        assert_eq!(level_cost(&curve, 1), 20.0);
+        assert_eq!(level_cost(&curve, 2), 53.0); // 20 × 2^1.4 = 52.8
+    }
+}
