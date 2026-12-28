@@ -11,12 +11,13 @@ use futures_channel::oneshot;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 
 use ort::session::Session;
 use ort::value::Tensor;
 
 use crate::state::{app_data_dir, use_settings, ModelKind, ModelSettings};
+use crate::story_model::StoryModel;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum ModelStatus {
@@ -29,12 +30,21 @@ pub enum ModelStatus {
 enum Command {
     Load(ModelKind, ModelSettings),
     Unload,
-    /// 16 kHz mono audio in, IPA phonemes out.
+    /// 16 kHz mono audio in, IPA phonemes out, each with when it was heard.
     RecognizePhonemes {
         audio: Vec<f32>,
-        reply: oneshot::Sender<Result<Vec<String>, String>>,
+        reply: oneshot::Sender<Result<Vec<HeardSound>, String>>,
     },
-    // Later: Transcribe { .. }, GenerateStory { .. }
+    /// Instructions, request and word grammar in, story text out.
+    GenerateStory {
+        system: String,
+        user: String,
+        grammar: String,
+        max_tokens: usize,
+        seed: u32,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
+    // Later: Transcribe { .. }
 }
 
 /// Where a model's files live. Checked in order:
@@ -70,11 +80,35 @@ impl ModelManager {
         let _ = self.tx.send(Command::Unload);
     }
 
-    /// Runs the pronunciation model on 16 kHz mono audio.
+    /// Runs the pronunciation model on 16 kHz mono audio: the IPA sounds heard.
     pub async fn recognize_phonemes(&self, audio: Vec<f32>) -> Result<Vec<String>, String> {
+        Ok(self.recognize_sounds(audio).await?.into_iter().map(|s| s.token).collect())
+    }
+
+    /// The same, with when each sound was heard and how sure the model was:
+    /// what the speaking page colours the sound bar with.
+    pub async fn recognize_sounds(&self, audio: Vec<f32>) -> Result<Vec<HeardSound>, String> {
         let (reply, answer) = oneshot::channel();
         self.tx
             .send(Command::RecognizePhonemes { audio, reply })
+            .map_err(|_| "model worker has stopped".to_string())?;
+        answer
+            .await
+            .map_err(|_| "model worker dropped the request".to_string())?
+    }
+
+    /// Runs the Stories model. Only words the grammar allows can come out.
+    pub async fn generate_story(
+        &self,
+        system: String,
+        user: String,
+        grammar: String,
+        max_tokens: usize,
+        seed: u32,
+    ) -> Result<String, String> {
+        let (reply, answer) = oneshot::channel();
+        self.tx
+            .send(Command::GenerateStory { system, user, grammar, max_tokens, seed, reply })
             .map_err(|_| "model worker has stopped".to_string())?;
         answer
             .await
@@ -109,6 +143,10 @@ pub fn use_model_provider() -> ModelManager {
         ModelManager { tx: cmd_tx, status }
     });
 
+    // story writing lives here, at the app's top, so it keeps going when you
+    // leave the Books page
+    use_story_writer_provider(manager.clone());
+
     use_context_provider(|| manager)
 }
 
@@ -142,6 +180,182 @@ pub fn use_model(kind: ModelKind) -> Signal<ModelStatus> {
     status
 }
 
+// ---------- writing stories in the background ----------
+
+/// Where the story being written is. Shared by the whole app, so the Books
+/// page can show it again after you've been somewhere else.
+#[derive(Clone, PartialEq, Debug)]
+pub enum StoryJob {
+    Idle,
+    Writing,
+    /// the new book's id
+    Done(String),
+    Failed(StoryFailure),
+}
+
+/// Why no story came out.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StoryFailure {
+    /// what to say: English for `theme.t` if `translate`, else a model error as is
+    pub message: String,
+    pub translate: bool,
+    /// why the last try was turned down, if it was
+    pub why: Option<crate::stories::Rejection>,
+    /// what the model wrote last time it was turned down
+    pub draft: Option<String>,
+}
+
+/// Everything one story needs; taken when you tap Create.
+pub struct StoryRequest {
+    pub genre: String,
+    pub options: crate::stories::StoryOptions,
+    /// the Stories model's settings, to load it again if another page swapped it out
+    pub settings: ModelSettings,
+    /// the app's data folder (books are saved under it)
+    pub root: PathBuf,
+}
+
+/// Starts stories and shows how they're going: `use_story_writer()`.
+#[derive(Clone)]
+pub struct StoryWriter {
+    pub job: Signal<StoryJob>,
+    tx: futures_channel::mpsc::UnboundedSender<StoryRequest>,
+}
+
+impl StoryWriter {
+    /// Start writing. Does nothing if a story is already being written.
+    pub fn start(&self, request: StoryRequest) {
+        let mut job = self.job;
+        if *job.peek() == StoryJob::Writing {
+            return;
+        }
+        job.set(StoryJob::Writing);
+        if self.tx.unbounded_send(request).is_err() {
+            job.set(StoryJob::Failed(StoryFailure {
+                message: "model worker has stopped".into(),
+                translate: false,
+                why: None,
+                draft: None,
+            }));
+        }
+    }
+
+    /// Forget a finished or failed story (after it's been shown).
+    pub fn clear(&self) {
+        let mut job = self.job;
+        if *job.peek() != StoryJob::Writing {
+            job.set(StoryJob::Idle);
+        }
+    }
+}
+
+pub fn use_story_writer() -> StoryWriter {
+    use_context::<StoryWriter>()
+}
+
+fn use_story_writer_provider(manager: ModelManager) {
+    let job = use_signal(|| StoryJob::Idle);
+    let writer = use_hook(move || {
+        let (tx, mut rx) = futures_channel::mpsc::unbounded::<StoryRequest>();
+        // this task belongs to App, so it lives as long as the app does
+        spawn(async move {
+            let mut job = job;
+            while let Some(request) = rx.next().await {
+                let outcome = write_story(&manager, request).await;
+                job.set(outcome);
+            }
+        });
+        StoryWriter { job, tx }
+    });
+    use_context_provider(|| writer);
+}
+
+/// Up to three tries: plan, let the model write, check the story at your
+/// level, save it. The model works on its own thread; this only waits.
+async fn write_story(manager: &ModelManager, request: StoryRequest) -> StoryJob {
+    use crate::stories;
+    let StoryRequest { genre, options, settings, root } = request;
+    let mut failure = StoryFailure {
+        message: "The story didn't come out right. Try again.".into(),
+        translate: true,
+        why: None,
+        draft: None,
+    };
+    for attempt in 0..3u64 {
+        let try_opts = stories::StoryOptions { seed: options.seed + attempt, ..options.clone() };
+        let plan = match crate::store::read(|c| Ok(stories::plan_story(c, &genre, &try_opts))) {
+            Some(Ok(plan)) => plan,
+            Some(Err(e)) => {
+                failure.message = e.message().into();
+                failure.why = None;
+                break;
+            }
+            None => {
+                failure.why = Some(stories::Rejection { reason: "your words couldn't be read", words: Vec::new() });
+                break;
+            }
+        };
+        // another page may have swapped the model out while you were away;
+        // if it's still loaded this costs nothing
+        manager.load(ModelKind::Stories, settings.clone());
+        match manager
+            .generate_story(plan.system.clone(), plan.user.clone(), plan.grammar.clone(), plan.max_tokens, try_opts.seed as u32)
+            .await
+        {
+            Ok(answer) => {
+                // the model plans first: keep only the story part
+                let text = stories::story_text(&answer);
+                match crate::store::read(|c| Ok(stories::check_story(c, &text, &plan))) {
+                    Some(Ok(())) => {
+                        // titled with the name the model picked ("Giulia al mare")
+                        let title = stories::story_title(&plan, &text);
+                        return match stories::save_story(&root, &title, &text, try_opts.seed) {
+                            Ok(id) => StoryJob::Done(id),
+                            Err(e) => StoryJob::Failed(StoryFailure {
+                                message: e.message().into(),
+                                translate: true,
+                                why: None,
+                                draft: Some(text),
+                            }),
+                        };
+                    }
+                    Some(Err(reason)) => {
+                        failure.why = Some(reason); // didn't pass the check: try again
+                        failure.draft = Some(text);
+                    }
+                    None => {
+                        failure.why = Some(stories::Rejection { reason: "your words couldn't be read", words: Vec::new() });
+                        failure.draft = Some(text);
+                    }
+                }
+            }
+            Err(e) => {
+                failure = StoryFailure { message: e, translate: false, why: None, draft: None };
+                break;
+            }
+        }
+    }
+    StoryJob::Failed(failure)
+}
+
+// ---------- which model file is in memory ----------
+
+/// The kind and model id (`ModelSettings::model_id`) of the model in memory,
+/// so screens can say which one is really in use. Set by the worker thread.
+static IN_MEMORY: Mutex<Option<(ModelKind, String)>> = Mutex::new(None);
+
+fn set_in_memory(value: Option<(ModelKind, String)>) {
+    if let Ok(mut slot) = IN_MEMORY.lock() {
+        *slot = value;
+    }
+}
+
+/// Which model is loaded right now: its kind and model id. Read it where you
+/// also read `status`, so the screen updates when a model loads.
+pub fn loaded_model() -> Option<(ModelKind, String)> {
+    IN_MEMORY.lock().ok().and_then(|slot| slot.clone())
+}
+
 // ---------- worker thread ----------
 
 struct Loaded {
@@ -152,11 +366,29 @@ struct Loaded {
 
 enum Model {
     Pronunciation(PhonemeModel),
-    /// Transcription and Stories aren't wired up yet.
+    Stories(StoryModel),
+    /// Transcription isn't wired up yet.
     Placeholder,
 }
 
+/// Run this thread (and the threads it starts) at a lower priority, so heavy
+/// model work never makes the screen stutter. Linux and Android only: there
+/// the priority is per thread. Elsewhere it does nothing.
+fn lower_this_threads_priority() {
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    {
+        extern "C" {
+            fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+        }
+        // PRIO_PROCESS with who = 0 means "this thread" on Linux; 10 is "nice"
+        unsafe {
+            setpriority(0, 0, 10);
+        }
+    }
+}
+
 fn worker(rx: mpsc::Receiver<Command>, status: futures_channel::mpsc::UnboundedSender<ModelStatus>) {
+    lower_this_threads_priority();
     let send = |s: ModelStatus| {
         let _ = status.unbounded_send(s);
     };
@@ -177,10 +409,12 @@ fn worker(rx: mpsc::Receiver<Command>, status: futures_channel::mpsc::UnboundedS
                 // Free the old model *before* loading the new one,
                 // so two models are never in memory at once.
                 loaded = None;
+                set_in_memory(None);
                 send(ModelStatus::Loading(kind));
 
                 match load_model(kind, &settings) {
                     Ok(model) => {
+                        set_in_memory(Some((kind, settings.model_id.clone())));
                         loaded = Some(Loaded { kind, settings, model });
                         send(ModelStatus::Ready(kind));
                     }
@@ -194,6 +428,7 @@ fn worker(rx: mpsc::Receiver<Command>, status: futures_channel::mpsc::UnboundedS
 
             Command::Unload => {
                 loaded = None;
+                set_in_memory(None);
                 send(ModelStatus::Unloaded);
             }
 
@@ -201,6 +436,14 @@ fn worker(rx: mpsc::Receiver<Command>, status: futures_channel::mpsc::UnboundedS
                 let result = match loaded.as_mut() {
                     Some(Loaded { model: Model::Pronunciation(m), .. }) => m.recognize(&audio),
                     _ => Err("the pronunciation model isn't loaded".to_string()),
+                };
+                let _ = reply.send(result);
+            }
+
+            Command::GenerateStory { system, user, grammar, max_tokens, seed, reply } => {
+                let result = match loaded.as_ref() {
+                    Some(Loaded { model: Model::Stories(m), .. }) => m.generate(&system, &user, &grammar, max_tokens, seed),
+                    _ => Err("the Stories model isn't loaded".to_string()),
                 };
                 let _ = reply.send(result);
             }
@@ -216,8 +459,9 @@ fn load_model(kind: ModelKind, settings: &ModelSettings) -> Result<Model, String
         ModelKind::Pronunciation => {
             PhonemeModel::load(&dir, settings.threads).map(Model::Pronunciation)
         }
-        // TODO: whisper-rs for Transcription, llama.cpp for Stories.
-        ModelKind::Transcription | ModelKind::Stories => {
+        ModelKind::Stories => StoryModel::load(&dir, settings.threads).map(Model::Stories),
+        // TODO: whisper-rs for Transcription.
+        ModelKind::Transcription => {
             std::thread::sleep(std::time::Duration::from_millis(800));
             Ok(Model::Placeholder)
         }
@@ -276,7 +520,7 @@ impl PhonemeModel {
         Ok(Self { session, vocab, blank_id })
     }
 
-    fn recognize(&mut self, audio: &[f32]) -> Result<Vec<String>, String> {
+    fn recognize(&mut self, audio: &[f32]) -> Result<Vec<HeardSound>, String> {
         // wav2vec2 needs at least a few frames of audio
         if audio.len() < 16_000 / 4 {
             return Err("recording too short, try again".to_string());
@@ -301,7 +545,8 @@ impl PhonemeModel {
         let frames = shape[1] as usize;
         let vocab_size = shape[2] as usize;
 
-        Ok(ctc_greedy_decode(logits, frames, vocab_size, self.blank_id, &self.vocab))
+        let seconds_per_frame = audio.len() as f32 / 16_000.0 / frames.max(1) as f32;
+        Ok(ctc_timed_decode(logits, frames, vocab_size, self.blank_id, &self.vocab, seconds_per_frame))
     }
 }
 
@@ -320,7 +565,69 @@ fn normalize(audio: &[f32]) -> Vec<f32> {
     audio.iter().map(|x| (x - mean) / std).collect()
 }
 
+/// One sound the pronunciation model heard.
+#[derive(Clone, PartialEq, Debug)]
+pub struct HeardSound {
+    /// IPA token from the model's vocabulary ("tʃ", "a", "ʎ")
+    pub token: String,
+    /// when it started and ended, in seconds from the start of the recording
+    pub start: f32,
+    pub end: f32,
+    /// how sure the model was, 0.0 to 1.0 (its average probability over those
+    /// frames): low means the sound was unclear even if it was the right one
+    pub prob: f32,
+}
+
+/// Like `ctc_greedy_decode`, keeping each sound's time and certainty.
+fn ctc_timed_decode(
+    logits: &[f32],
+    frames: usize,
+    vocab_size: usize,
+    blank_id: usize,
+    vocab: &[Option<String>],
+    seconds_per_frame: f32,
+) -> Vec<HeardSound> {
+    let mut sounds: Vec<HeardSound> = Vec::new();
+    // the run of frames we're in: (token id, first frame, sum of probabilities, frames)
+    let mut run: Option<(usize, usize, f32, usize)> = None;
+    let mut finish = |run: Option<(usize, usize, f32, usize)>, end_frame: usize, sounds: &mut Vec<HeardSound>| {
+        if let Some((id, first, sum, n)) = run {
+            if id != blank_id {
+                if let Some(Some(token)) = vocab.get(id) {
+                    sounds.push(HeardSound {
+                        token: token.clone(),
+                        start: first as f32 * seconds_per_frame,
+                        end: end_frame as f32 * seconds_per_frame,
+                        prob: sum / n.max(1) as f32,
+                    });
+                }
+            }
+        }
+    };
+    for (f, frame) in logits.chunks(vocab_size).take(frames).enumerate() {
+        let (best, best_logit) = frame
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(id, v)| (id, *v))
+            .unwrap_or((blank_id, 0.0));
+        // softmax probability of the best token
+        let total: f32 = frame.iter().map(|v| (v - best_logit).exp()).sum();
+        let prob = 1.0 / total.max(1.0);
+        match run {
+            Some((id, first, sum, n)) if id == best => run = Some((id, first, sum + prob, n + 1)),
+            _ => {
+                finish(run, f, &mut sounds);
+                run = Some((best, f, prob, 1));
+            }
+        }
+    }
+    finish(run, frames, &mut sounds);
+    sounds
+}
+
 /// Pick the most likely token per frame, merge repeats, drop blanks.
+#[allow(dead_code)]
 fn ctc_greedy_decode(
     logits: &[f32],
     frames: usize,

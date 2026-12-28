@@ -1,0 +1,54 @@
+{
+  "id": "pack-travel",
+  "name": "In viaggio",
+  "phrases": [
+    {
+      "text": "Dov'è la stazione?",
+      "level": "A1"
+    },
+    {
+      "text": "Un biglietto per Roma, per favore.",
+      "level": "A1"
+    },
+    {
+      "text": "A che ora parte il treno?",
+      "level": "A1"
+    },
+    {
+      "text": "Quanto costa?",
+      "level": "A1"
+    },
+    {
+      "text": "Ho una prenotazione.",
+      "level": "A2"
+    },
+    {
+      "text": "Mi sono perso.",
+      "level": "A2"
+    },
+    {
+      "text": "Può aiutarmi?",
+      "level": "A1"
+    },
+    {
+      "text": "Dov'è il bagno?",
+      "level": "A1"
+    },
+    {
+      "text": "Il treno è in ritardo?",
+      "level": "A2"
+    },
+    {
+      "text": "Vorrei una camera singola.",
+      "level": "A2"
+    },
+    {
+      "text": "È lontano da qui?",
+      "level": "A1"
+    },
+    {
+      "text": "Posso avere una mappa?",
+      "level": "A1"
+    }
+  ]
+}

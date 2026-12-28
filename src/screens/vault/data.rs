@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use crate::shared_data::{term_row, TermSummary, TERM_COLUMNS};
 
 /// One theme on the Vault's shelf grid, showing the tier you're working on.
-/// Fits a `Tile`: title = name, meta = "Tier {tier} · {mastered} of {total}",
-/// progress = mastered / total, Complete when every tier is gold.
+/// Fits a `Tile`: title = name, meta = "Tier {tier} · {known} of {total}",
+/// progress = known / total, Complete when every tier is gold. "Known" is
+/// familiar or mastered: for now familiar counts (speaking can't be scored yet).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shelf {
     pub theme_id: String,
@@ -28,8 +29,13 @@ pub struct Shelf {
 }
 
 impl Shelf {
+    /// Words in this tier you know: familiar or mastered.
+    pub fn known(&self) -> u32 {
+        self.mastered + self.familiar
+    }
+
     pub fn progress(&self) -> f32 {
-        if self.total == 0 { 0.0 } else { self.mastered as f32 / self.total as f32 }
+        if self.total == 0 { 0.0 } else { self.known() as f32 / self.total as f32 }
     }
 }
 
@@ -102,6 +108,32 @@ pub fn vault_shelves(conn: &Connection) -> Result<Vec<Shelf>> {
         });
     }
     Ok(shelves)
+}
+
+/// A familiar word on its way to mastered, and the coins mastering it pays.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MasteryTarget {
+    pub term: TermSummary,
+    pub coins: u32,
+}
+
+/// The mastering list: every familiar word (helpers left out), closest to
+/// mastered first, each with its reward (`progress::mastery_reward`).
+pub fn mastery_targets(conn: &Connection) -> Result<Vec<MasteryTarget>> {
+    let sql = format!(
+        "SELECT {TERM_COLUMNS} FROM term_progress p
+         JOIN terms t ON t.id = p.term_id
+         WHERE p.status = 'familiar' AND t.type <> 'helper'
+         ORDER BY p.understanding_points DESC, COALESCE(t.frequency_rank, 999999), t.text"
+    );
+    let terms: Vec<TermSummary> = conn.prepare(&sql)?.query_map([], term_row)?.collect::<Result<_>>()?;
+    Ok(terms
+        .into_iter()
+        .map(|term| {
+            let coins = crate::progress::mastery_reward(&term.id, term.level.as_deref());
+            MasteryTarget { term, coins }
+        })
+        .collect())
 }
 
 /// The terms on one shelf tier.

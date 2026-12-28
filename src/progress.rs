@@ -15,10 +15,16 @@ use rusqlite::{params, OptionalExtension, Result, Transaction};
 use serde_json::Value;
 
 const SETTINGS_JSON: &str = include_str!("./data/settings.json");
+const ECONOMY_JSON: &str = include_str!("./data/economy.json");
 
 fn rules() -> &'static Value {
     static SETTINGS: OnceLock<Value> = OnceLock::new();
     &SETTINGS.get_or_init(|| serde_json::from_str(SETTINGS_JSON).unwrap_or(Value::Null))["rules"]
+}
+
+fn economy() -> &'static Value {
+    static ECONOMY: OnceLock<Value> = OnceLock::new();
+    ECONOMY.get_or_init(|| serde_json::from_str(ECONOMY_JSON).unwrap_or(Value::Null))
 }
 
 fn num(v: &Value, fallback: f64) -> f64 {
@@ -63,6 +69,10 @@ pub struct Outcome {
     /// stats that went up a level: "voice", "reading" or "ear"
     pub stat_level_ups: Vec<String>,
     pub player_level_up: bool,
+    /// coins paid for level-ups (player and stats)
+    pub coins_added: u32,
+    /// the item a mastered term dropped, if any: "object", "scroll" or "energy"
+    pub item_dropped: Option<String>,
 }
 
 fn status_rank(s: &str) -> u8 {
@@ -359,12 +369,232 @@ pub fn record_answer(tx: &Transaction, answer: &Answer) -> Result<Outcome> {
     for (term, _) in &out.status_changes {
         crate::library::refresh_readiness_for_term(tx, term)?;
     }
+
+    // 8. a mastered term may drop an item to sell in the Market
+    out.item_dropped = roll_drop(tx, &answer.term_id, &answer.activity, speaking_hit, &event_id, &at)?;
+
+    // 9. shelf tiers whose words are all known turn gold, pay out, and open the next tier
+    let shelf_coins = settle_shelves(tx)?;
+
+    // 10. coins for every level reached and word mastered (pays any missed before, too)
+    out.coins_added = settle_rewards(tx)? + shelf_coins;
     Ok(out)
+}
+
+/// The item a term drops: noun → object, phrase or idiom → scroll, verb → energy.
+fn item_kind(tx: &Transaction, term_id: &str) -> Result<Option<&'static str>> {
+    let (ty, pos): (String, String) =
+        tx.query_row("SELECT type, part_of_speech FROM terms WHERE id = ?1", params![term_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(match (ty.as_str(), pos.as_str()) {
+        ("phrase", _) | ("idiom", _) => Some("scroll"),
+        ("word", "noun") => Some("object"),
+        ("word", "verb") => Some("energy"),
+        _ => None,
+    })
+}
+
+/// A number in [0, 1) from the answer's id and the clock.
+fn roll(seed: &str) -> f64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ nanos;
+    for b in seed.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    (h >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Mastered terms drop items when practised (economy.drops): a chance on a
+/// right answer, always on a green sentence, at most maxDropsPerTermPerDay.
+fn roll_drop(tx: &Transaction, term_id: &str, activity: &str, green: bool, event_id: &str, at: &str) -> Result<Option<String>> {
+    let drops = &economy()["drops"];
+    let excluded = drops["excludeActivities"].as_array().map(|a| a.iter().any(|v| v.as_str() == Some(place(activity)))).unwrap_or(false);
+    let status: String = tx.query_row("SELECT status FROM term_progress WHERE term_id = ?1", params![term_id], |r| r.get(0))?;
+    if excluded || status != "mastered" {
+        return Ok(None);
+    }
+    let Some(kind) = item_kind(tx, term_id)? else { return Ok(None) };
+    let today: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM ledger WHERE action = 'drop' AND term_id = ?1
+         AND date(at, 'localtime') = date('now', 'localtime')",
+        params![term_id],
+        |r| r.get(0),
+    )?;
+    if today >= num(&drops["maxDropsPerTermPerDay"], 5.0) as i64 {
+        return Ok(None);
+    }
+    let chance = if green { 1.0 } else { num(&drops["onCorrectHit"][kind], 0.2) };
+    if roll(&format!("{event_id}{term_id}")) >= chance {
+        return Ok(None);
+    }
+    tx.execute(
+        "INSERT INTO inventory (item_kind, term_id, quantity, first_obtained_at) VALUES (?1, ?2, 1, ?3)
+         ON CONFLICT(item_kind, term_id) DO UPDATE SET quantity = quantity + 1",
+        params![kind, term_id, at],
+    )?;
+    tx.execute(
+        "INSERT INTO ledger (at, action, item_kind, term_id, quantity, coins_delta, ref_type, ref_id)
+         VALUES (?1, 'drop', ?2, ?3, 1, 0, 'practice_event', ?4)",
+        params![at, kind, term_id, event_id],
+    )?;
+    Ok(Some(kind.to_string()))
+}
+
+/// Pay coins for every player level and stat level reached that hasn't been
+/// paid yet (economy.playerLevelRewards and levelUpRewards). Safe to call any
+/// time: each level is paid once, found by its ledger row. Returns coins paid.
+pub fn settle_rewards(tx: &Transaction) -> Result<u32> {
+    let at = now(tx)?;
+    let mut paid: i64 = 0;
+    let mut pay = |coins: i64, ref_type: &str, ref_id: String| -> Result<()> {
+        let done: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ledger WHERE action = 'levelup_reward' AND ref_type = ?1 AND ref_id = ?2",
+            params![ref_type, ref_id],
+            |r| r.get(0),
+        )?;
+        if done == 0 && coins > 0 {
+            tx.execute("UPDATE player SET coins = coins + ?1 WHERE id = 1", params![coins])?;
+            tx.execute(
+                "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'levelup_reward', ?2, ?3, ?4)",
+                params![at, coins, ref_type, ref_id],
+            )?;
+            paid += coins;
+        }
+        Ok(())
+    };
+
+    // player levels: coinsBase + coinsPerLevel × level, from level 2 up
+    let level: i64 = tx.query_row("SELECT level FROM player WHERE id = 1", [], |r| r.get(0))?;
+    let p = &economy()["playerLevelRewards"];
+    for l in 2..=level {
+        let coins = num(&p["coinsBase"], 30.0) as i64 + num(&p["coinsPerLevel"], 5.0) as i64 * l;
+        pay(coins, "player", l.to_string())?;
+    }
+
+    // stat levels: a flat amount each
+    let stat_coins = num(&economy()["levelUpRewards"]["coins"], 20.0) as i64;
+    let stats: Vec<(String, i64)> = tx
+        .prepare("SELECT stat, level FROM stats")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_>>()?;
+    for (stat, level) in stats {
+        for l in 2..=level {
+            pay(stat_coins, "stat", format!("{stat}:{l}"))?;
+        }
+    }
+
+    // mastering a word: its own bonus (see `mastery_reward`), once per word
+    let mastered: Vec<(String, Option<String>)> = tx
+        .prepare("SELECT p.term_id, t.level FROM term_progress p JOIN terms t ON t.id = p.term_id WHERE p.status = 'mastered'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_>>()?;
+    for (term, level) in mastered {
+        pay(mastery_reward(&term, level.as_deref()) as i64, "mastered", term)?;
+    }
+    Ok(paid as u32)
+}
+
+/// Spoken greens a word needs for mastery (rules: mastery.speakingGreensForMastery).
+pub fn speaking_greens_needed() -> i64 {
+    num(&rules()["mastery"]["speakingGreensForMastery"], 5.0) as i64
+}
+
+/// Coins for mastering a word. Harder words pay more: a range per level
+/// (economy.masteryReward), and within it a fixed amount per word, in steps
+/// of 5, so the Vault can show it before you get there and it never changes.
+pub fn mastery_reward(term_id: &str, level: Option<&str>) -> u32 {
+    let table = &economy()["masteryReward"];
+    let (lo_default, hi_default) = match level {
+        Some("A1") => (20.0, 40.0),
+        Some("A2") => (40.0, 80.0),
+        Some("B1") => (80.0, 120.0),
+        Some(_) => (100.0, 150.0),
+        None => (15.0, 30.0),
+    };
+    let range = &table[level.unwrap_or("none")];
+    let lo = num(&range["min"], lo_default) as u32;
+    let hi = (num(&range["max"], hi_default) as u32).max(lo);
+    let step = (num(&table["step"], 5.0) as u32).max(1);
+    // FNV-1a of the id: the same word always gets the same amount
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in term_id.bytes() {
+        hash = (hash ^ byte as u32).wrapping_mul(0x0100_0193);
+    }
+    let steps = (hi - lo) / step + 1;
+    lo + (hash % steps) * step
+}
+
+/// Shelf tiers: a tier turns gold once every word in it is familiar or
+/// mastered (for now familiar counts, since speaking can't be scored yet).
+/// Gold tiers pay economy.shelfRewards coins once, and open the next tier of
+/// the same theme. Returns coins paid.
+pub fn settle_shelves(tx: &Transaction) -> Result<u32> {
+    let at = now(tx)?;
+    let done: Vec<(String, i64)> = tx
+        .prepare(
+            "SELECT v.id, v.total FROM v_shelf_progress v JOIN shelves s ON s.id = v.id
+             WHERE s.unlocked_at IS NOT NULL AND s.completed_at IS NULL
+               AND v.total > 0 AND v.mastered + v.familiar = v.total",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_>>()?;
+    let rewards = &economy()["shelfRewards"];
+    let per_term = num(&rewards["coinsPerTerm"], 3.0) as i64;
+    let min_coins = num(&rewards["minCoins"], 10.0) as i64;
+    let mut paid: i64 = 0;
+    for (shelf, total) in done {
+        let coins = (per_term * total).max(min_coins);
+        tx.execute(
+            "UPDATE shelves SET completed_at = ?1, reward_claimed_at = ?1 WHERE id = ?2",
+            params![at, shelf],
+        )?;
+        tx.execute("UPDATE player SET coins = coins + ?1 WHERE id = 1", params![coins])?;
+        tx.execute(
+            "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'shelf_reward', ?2, 'shelf', ?3)",
+            params![at, coins, shelf],
+        )?;
+        paid += coins;
+    }
+    // the tier after a gold one opens
+    tx.execute(
+        "UPDATE shelves SET unlocked_at = ?1
+         WHERE unlocked_at IS NULL AND EXISTS (
+             SELECT 1 FROM shelves prev
+             WHERE prev.theme_id = shelves.theme_id AND prev.tier = shelves.tier - 1 AND prev.completed_at IS NOT NULL)",
+        params![at],
+    )?;
+    Ok(paid as u32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harder_words_pay_more_for_mastery() {
+        for id in ["noun-casa", "verb-andare", "word-spiaggia", "noun-cane"] {
+            let a1 = mastery_reward(id, Some("A1"));
+            let a2 = mastery_reward(id, Some("A2"));
+            assert!((20..=40).contains(&a1), "{id} {a1}");
+            assert!((40..=80).contains(&a2), "{id} {a2}");
+            assert_eq!(a1 % 5, 0);
+            // never changes for the same word
+            assert_eq!(a1, mastery_reward(id, Some("A1")));
+        }
+        // different words get different amounts (not all the same)
+        let amounts: std::collections::HashSet<u32> =
+            ["noun-casa", "verb-andare", "noun-cane", "noun-pane", "verb-bere", "noun-mare"]
+                .iter()
+                .map(|id| mastery_reward(id, Some("A1")))
+                .collect();
+        assert!(amounts.len() > 1);
+    }
 
     #[test]
     fn places_are_the_part_before_the_dot() {

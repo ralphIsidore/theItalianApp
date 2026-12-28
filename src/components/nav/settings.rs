@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use icons::X;
 
 use crate::downloads::{self, DownloadState};
-use crate::models::{model_dir, use_model_manager, ModelStatus};
+use crate::models::{loaded_model, model_dir, use_model_manager, ModelStatus};
 use crate::state::*; // Language, ModelKind, use_settings
 
 // ---------- edge-swipe drawer ----------
@@ -130,7 +130,14 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
     // only show status for the model this section is about
     let status_text = match status() {
         ModelStatus::Loading(k) if k == kind => Some("Loading…".to_string()),
-        ModelStatus::Ready(k) if k == kind => Some("Loaded".to_string()),
+        // say which file is really in memory, not just which chip is picked
+        ModelStatus::Ready(k) if k == kind => Some(match loaded_model() {
+            Some((lk, id)) if lk == kind => {
+                let name = downloads::model_file(kind, &id).map(|f| f.source.to_string()).unwrap_or(id);
+                format!("Loaded · {name}")
+            }
+            _ => "Loaded".to_string(),
+        }),
         ModelStatus::Failed(k, e) if k == kind => Some(format!("Failed: {e}")),
         _ => None,
     };
@@ -152,18 +159,18 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
 
             // which model to use
             div { class: "flex flex-wrap gap-2",
-                for & (id , label) in kind.options() {
+                for (id , fallback) in downloads::choices(kind) {
                     button {
                         class: if cfg.model_id == id { "px-3 py-1 rounded text-sm bg-green-600 text-white".to_string() } else { format!("px-3 py-1 rounded text-sm {chip}") },
                         disabled: !cfg.enabled,
                         onclick: move |_| settings.write().models.get_mut(kind).model_id = id.to_string(),
-                        "{label}"
+                        {downloads::model_file(kind, id).map(|f| f.label).unwrap_or(fallback)}
                     }
                 }
             }
 
             // download the model file from inside the app, where the app knows one
-            if downloads::model_file(kind).is_some() {
+            if downloads::has_files(kind) {
                 ModelDownload { kind, model_id: cfg.model_id.clone(), chip }
             }
 
@@ -210,34 +217,40 @@ fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Eleme
 
     // when this model's file arrives, load it (if the model is turned on)
     use_effect(move || {
-        if dl() == DownloadState::Done(kind) {
+        if let DownloadState::Done(k, id) = dl() {
             let cfg = settings.peek().models.get(kind).clone();
-            if cfg.enabled {
+            // only if the file that arrived is the choice in use
+            if k == kind && cfg.enabled && cfg.model_id == id {
                 manager.load(kind, cfg);
             }
         }
     });
 
-    let Some(file) = downloads::model_file(kind) else { return rsx! {} };
+    let Some(file) = downloads::model_file(kind, &model_id) else {
+        return rsx! { p { class: "text-sm opacity-70", "This choice can't be downloaded in the app yet." } };
+    };
     let Some(dir) = model_dir(&model_id) else {
         return rsx! { p { class: "text-sm opacity-70", "Couldn't find the app's data folder." } };
     };
-    let have = downloads::is_downloaded(kind, &dir);
+    let have = downloads::is_downloaded(kind, &model_id, &dir);
     let state = dl();
-    let busy_elsewhere = matches!(state, DownloadState::Running { kind: k, .. } if k != kind);
+    let mine = state.is_for(kind, &model_id);
+    let busy_elsewhere = matches!(state, DownloadState::Running { .. }) && !mine;
     // what to show: progress, an error, "ready", or the button
     let progress = match &state {
-        DownloadState::Running { kind: k, done, total } if *k == kind => Some((
+        DownloadState::Running { done, total, .. } if mine => Some((
             (state.fraction().unwrap_or(0.0) * 100.0).round(),
             downloads::progress_label(*done, *total),
         )),
         _ => None,
     };
     let failed = match &state {
-        DownloadState::Failed(k, e) if *k == kind => Some(e.clone()),
+        DownloadState::Failed(_, _, e) if mine => Some(e.clone()),
         _ => None,
     };
     let retry_dir = dir.clone();
+    let retry_id = model_id.clone();
+    let start_id = model_id.clone();
 
     rsx! {
         div { class: "space-y-2",
@@ -250,7 +263,7 @@ fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Eleme
                 p { class: "text-sm text-red-500 break-words", "{e}" }
                 button {
                     class: "px-3 py-1 rounded text-sm bg-green-600 text-white",
-                    onclick: move |_| downloads::start(dl, kind, retry_dir.clone()),
+                    onclick: move |_| downloads::start(dl, kind, retry_id.clone(), retry_dir.clone()),
                     "Try again"
                 }
             } else if have {
@@ -259,7 +272,7 @@ fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Eleme
                 button {
                     class: "px-3 py-1 rounded text-sm bg-green-600 text-white disabled:opacity-50",
                     disabled: busy_elsewhere,
-                    onclick: move |_| downloads::start(dl, kind, dir.clone()),
+                    onclick: move |_| downloads::start(dl, kind, start_id.clone(), dir.clone()),
                     "Download model · {file.size_label}"
                 }
                 p { class: "text-xs opacity-60", "{file.source}" }

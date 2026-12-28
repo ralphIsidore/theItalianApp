@@ -1,0 +1,54 @@
+{
+  "id": "pack-job-interview",
+  "name": "Colloquio di lavoro",
+  "phrases": [
+    {
+      "text": "Piacere di conoscerla.",
+      "level": "A2"
+    },
+    {
+      "text": "Lavoro come insegnante.",
+      "level": "A1"
+    },
+    {
+      "text": "Ho tre anni di esperienza.",
+      "level": "A2"
+    },
+    {
+      "text": "Parlo inglese e un po' di italiano.",
+      "level": "A2"
+    },
+    {
+      "text": "Sono una persona puntuale.",
+      "level": "A2"
+    },
+    {
+      "text": "Mi piace lavorare in squadra.",
+      "level": "A2"
+    },
+    {
+      "text": "Quando posso cominciare?",
+      "level": "A2"
+    },
+    {
+      "text": "Qual è l'orario di lavoro?",
+      "level": "A2"
+    },
+    {
+      "text": "Ho studiato all'università.",
+      "level": "A2"
+    },
+    {
+      "text": "Sono disponibile da lunedì.",
+      "level": "A2"
+    },
+    {
+      "text": "Grazie per il suo tempo.",
+      "level": "A2"
+    },
+    {
+      "text": "Ha qualche domanda per me?",
+      "level": "A2"
+    }
+  ]
+}

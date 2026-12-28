@@ -210,9 +210,31 @@ pub fn proper_names(tokens: &[Token]) -> HashSet<String> {
     let lower: HashSet<&str> = tokens.iter().filter(|t| !t.capital).map(|t| t.word.as_str()).collect();
     tokens
         .iter()
-        .filter(|t| t.capital && !t.sentence_start && !lower.contains(t.word.as_str()))
+        .filter(|t| {
+            t.capital
+                // a known first name is a name even at the start of a sentence
+                && (is_common_name(&t.word) || (!t.sentence_start && !lower.contains(t.word.as_str())))
+        })
         .map(|t| t.word.clone())
         .collect()
+}
+
+/// The 20 most common Italian men's names. Stories name their characters
+/// from these lists, and books never count them as words to learn.
+pub const MALE_NAMES: [&str; 20] = [
+    "Marco", "Luca", "Paolo", "Davide", "Matteo", "Andrea", "Francesco", "Alessandro", "Lorenzo", "Giuseppe",
+    "Giovanni", "Roberto", "Stefano", "Antonio", "Simone", "Federico", "Riccardo", "Giorgio", "Pietro", "Fabio",
+];
+
+/// The 20 most common Italian women's names (see `MALE_NAMES`).
+pub const FEMALE_NAMES: [&str; 20] = [
+    "Giulia", "Sara", "Elena", "Laura", "Marta", "Francesca", "Anna", "Maria", "Sofia", "Alessia",
+    "Martina", "Valentina", "Federica", "Silvia", "Paola", "Elisa", "Giorgia", "Alice", "Camilla", "Beatrice",
+];
+
+/// Is this (lower-case) word one of the 40 common first names?
+pub fn is_common_name(word: &str) -> bool {
+    MALE_NAMES.iter().chain(FEMALE_NAMES.iter()).any(|n| n.eq_ignore_ascii_case(word))
 }
 
 /// Word counts for a text, proper names left out.
@@ -1000,6 +1022,16 @@ mod tests {
 
     fn words(text: &str) -> Vec<String> {
         tokenize(text).into_iter().map(|t| t.word).collect()
+    }
+
+    #[test]
+    fn common_names_are_names_even_first_in_a_sentence() {
+        let names = proper_names(&tokenize("Anna è a casa. Marco dorme. Il cane mangia."));
+        assert!(names.contains("anna") && names.contains("marco"));
+        assert!(!names.contains("il"));
+        // lower case is an ordinary word
+        assert!(proper_names(&tokenize("Il valore massimo è alto.")).is_empty());
+        assert_eq!(MALE_NAMES.len() + FEMALE_NAMES.len(), 40);
     }
 
     #[test]

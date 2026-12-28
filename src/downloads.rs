@@ -6,7 +6,7 @@
 //!
 //! - In `App`, once: `downloads::use_download_provider();`
 //! - In Settings: `let dl = downloads::use_download();` then
-//!   `downloads::start(dl, ModelKind::Stories, dir)`.
+//!   `downloads::start(dl, ModelKind::Stories, model_id, dir)`.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -25,32 +25,102 @@ pub struct ModelFile {
     pub size_label: &'static str,
     /// shown as the source
     pub source: &'static str,
+    /// shown on the model's chip in Settings
+    pub label: &'static str,
+    /// small files the model also needs, fetched after the main one: (url, name)
+    pub extra: &'static [(&'static str, &'static str)],
 }
 
-/// The file to download for a model, if the app knows one.
-pub fn model_file(kind: ModelKind) -> Option<ModelFile> {
-    match kind {
-        ModelKind::Stories => Some(ModelFile {
+/// The file to download for a model choice (`model_id` from Settings), if
+/// the app knows one. Each choice has its own folder (`model_dir(model_id)`).
+pub fn model_file(kind: ModelKind, model_id: &str) -> Option<ModelFile> {
+    match (kind, model_id) {
+        // small and quick, but its Italian is shaky
+        (ModelKind::Stories, "llm-1b") => Some(ModelFile {
             url: "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
             file: "model.gguf",
             size_label: "639 MB",
             source: "Qwen3 0.6B · Apache 2.0",
+            label: "Qwen3 0.6B · 639 MB",
+            extra: &[],
+        }),
+        // better than 0.6B, still weak Italian
+        (ModelKind::Stories, "llm-3b") => Some(ModelFile {
+            url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+            file: "model.gguf",
+            size_label: "1.1 GB",
+            source: "Qwen3 1.7B (Q4_K_M) · Apache 2.0",
+            label: "Qwen3 1.7B · 1.1 GB",
+            extra: &[],
+        }),
+        // Google's phone-sized model, the best Italian of the three; a big file
+        (ModelKind::Stories, GEMMA_E2B) => Some(ModelFile {
+            url: "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf",
+            file: "model.gguf",
+            size_label: "3.1 GB",
+            source: "Gemma 4 E2B (Q4_K_M) · Apache 2.0",
+            label: "Gemma 4 E2B · 3.1 GB",
+            extra: &[],
+        }),
+        // hears the sounds you make (IPA), in many languages; scores speaking practice
+        (ModelKind::Pronunciation, "phoneme-small") => Some(ModelFile {
+            url: "https://huggingface.co/KraZho/wav2vec2-xlsr-53-espeak-cv-ft-ONNX-int8/resolve/main/onnx/model_quantized.onnx",
+            file: "model.onnx",
+            size_label: "355 MB",
+            source: "wav2vec2 XLSR-53 phonemes (int8) · Apache 2.0",
+            label: "XLSR-53 · 355 MB",
+            extra: &[(
+                "https://huggingface.co/KraZho/wav2vec2-xlsr-53-espeak-cv-ft-ONNX-int8/resolve/main/vocab.json",
+                "vocab.json",
+            )],
+        }),
+        // the same model unshrunk: a little more exact, much bigger
+        (ModelKind::Pronunciation, "phoneme-large") => Some(ModelFile {
+            url: "https://huggingface.co/OpenVoiceOS-Model-Exports/wav2vec2-xlsr-53-espeak-cv-ft-onnx/resolve/main/wav2vec2_xlsr53_espeak_cv_ft.onnx",
+            file: "model.onnx",
+            size_label: "1.26 GB",
+            source: "wav2vec2 XLSR-53 phonemes (full) · Apache 2.0",
+            label: "XLSR-53 full · 1.26 GB",
+            extra: &[(
+                "https://huggingface.co/OpenVoiceOS-Model-Exports/wav2vec2-xlsr-53-espeak-cv-ft-onnx/resolve/main/vocab.json",
+                "vocab.json",
+            )],
         }),
         _ => None,
     }
 }
 
+/// Model id for Gemma 4 E2B (Stories). Its folder is `models/gemma-e2b`.
+pub const GEMMA_E2B: &str = "gemma-e2b";
+
+/// The choices Settings shows for a kind: `ModelKind::options()` plus models
+/// the app can download that aren't in that list yet.
+pub fn choices(kind: ModelKind) -> Vec<(&'static str, &'static str)> {
+    let mut list = kind.options().to_vec();
+    if kind == ModelKind::Stories && !list.iter().any(|(id, _)| *id == GEMMA_E2B) {
+        list.push((GEMMA_E2B, "Gemma 4 E2B"));
+    }
+    list
+}
+
+/// Does the app know a file for any of this kind's choices?
+pub fn has_files(kind: ModelKind) -> bool {
+    choices(kind).iter().any(|(id, _)| model_file(kind, id).is_some())
+}
+
 /// Is the model's file already in its folder?
-pub fn is_downloaded(kind: ModelKind, dir: &Path) -> bool {
-    model_file(kind).map(|f| dir.join(f.file).is_file()).unwrap_or(false)
+pub fn is_downloaded(kind: ModelKind, model_id: &str, dir: &Path) -> bool {
+    model_file(kind, model_id)
+        .map(|f| dir.join(f.file).is_file() && f.extra.iter().all(|(_, name)| dir.join(name).is_file()))
+        .unwrap_or(false)
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum DownloadState {
     Idle,
-    Running { kind: ModelKind, done: u64, total: Option<u64> },
-    Done(ModelKind),
-    Failed(ModelKind, String),
+    Running { kind: ModelKind, id: String, done: u64, total: Option<u64> },
+    Done(ModelKind, String),
+    Failed(ModelKind, String, String),
 }
 
 impl DownloadState {
@@ -73,13 +143,25 @@ pub fn use_download() -> Signal<DownloadState> {
     use_context::<Signal<DownloadState>>()
 }
 
-/// Start downloading `kind`'s file into `dir`. Does nothing if one is running.
-pub fn start(mut state: Signal<DownloadState>, kind: ModelKind, dir: PathBuf) {
+/// Is this download about this model choice?
+impl DownloadState {
+    pub fn is_for(&self, kind: ModelKind, model_id: &str) -> bool {
+        match self {
+            DownloadState::Running { kind: k, id, .. } | DownloadState::Done(k, id) | DownloadState::Failed(k, id, _) => {
+                *k == kind && id == model_id
+            }
+            DownloadState::Idle => false,
+        }
+    }
+}
+
+/// Start downloading a model choice's file into `dir`. Does nothing if one is running.
+pub fn start(mut state: Signal<DownloadState>, kind: ModelKind, model_id: String, dir: PathBuf) {
     if matches!(*state.peek(), DownloadState::Running { .. }) {
         return;
     }
-    let Some(file) = model_file(kind) else { return };
-    state.set(DownloadState::Running { kind, done: 0, total: None });
+    let Some(file) = model_file(kind, &model_id) else { return };
+    state.set(DownloadState::Running { kind, id: model_id.clone(), done: 0, total: None });
 
     let (tx, mut rx) = futures_channel::mpsc::unbounded::<DownloadState>();
     std::thread::Builder::new()
@@ -88,9 +170,15 @@ pub fn start(mut state: Signal<DownloadState>, kind: ModelKind, dir: PathBuf) {
             let send = |s: DownloadState| {
                 let _ = tx.unbounded_send(s);
             };
-            match fetch(file.url, &dir, file.file, |done, total| send(DownloadState::Running { kind, done, total })) {
-                Ok(()) => send(DownloadState::Done(kind)),
-                Err(e) => send(DownloadState::Failed(kind, e)),
+            let id = model_id;
+            let result = fetch(file.url, &dir, file.file, |done, total| {
+                send(DownloadState::Running { kind, id: id.clone(), done, total })
+            })
+            // then the small extra files (vocab.json …)
+            .and_then(|_| file.extra.iter().try_for_each(|(url, name)| fetch(url, &dir, name, |_, _| {})));
+            match result {
+                Ok(()) => send(DownloadState::Done(kind, id)),
+                Err(e) => send(DownloadState::Failed(kind, id, e)),
             }
         })
         .ok();
@@ -157,6 +245,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gemma_is_a_story_choice_with_a_file() {
+        assert!(choices(ModelKind::Stories).iter().any(|(id, _)| *id == GEMMA_E2B));
+        assert!(model_file(ModelKind::Stories, GEMMA_E2B).is_some());
+        assert!(!choices(ModelKind::Transcription).iter().any(|(id, _)| *id == GEMMA_E2B));
+    }
+
+    #[test]
     fn labels() {
         assert_eq!(progress_label(312_000_000, Some(639_000_000)), "312 / 639 MB");
         assert_eq!(progress_label(5_000_000, None), "5 MB");
@@ -164,9 +259,9 @@ mod tests {
 
     #[test]
     fn fraction_only_with_a_size() {
-        let s = DownloadState::Running { kind: ModelKind::Stories, done: 50, total: Some(100) };
+        let s = DownloadState::Running { kind: ModelKind::Stories, id: "llm-1b".into(), done: 50, total: Some(100) };
         assert_eq!(s.fraction(), Some(0.5));
-        let s = DownloadState::Running { kind: ModelKind::Stories, done: 50, total: None };
+        let s = DownloadState::Running { kind: ModelKind::Stories, id: "llm-1b".into(), done: 50, total: None };
         assert_eq!(s.fraction(), None);
     }
 }

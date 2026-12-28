@@ -1,120 +1,476 @@
+//! Speaking practice: read a phrase or sentence aloud and watch it: a live
+//! sound bar while you talk, then your recording coloured sound by sound
+//! (green right, yellow unclear, red off), a big accuracy score, and each word
+//! to tap and hear. Then see each word turn
+//! green, yellow or red, and give familiar words the spoken greens they need
+//! for mastery.
+//!
+//! What you say comes from `speaking::speak_items`: phrases (the word list and
+//! phrase packs), sentences from your books, and one preview phrase you haven't
+//! unlocked yet. Texts come back on a schedule until they've been green three
+//! times, so they stick. Each text gets up to three tries per round.
+
 use dioxus::prelude::*;
+use icons::{ArrowRight, Coins, Mic, RotateCcw, Square, Volume2};
 
+use crate::app_data::use_app_data;
 use crate::audio::{Recorder, TARGET_RATE};
+use crate::components::*;
+use super::reward::RoundReward; // the end-of-round screen (pages/practice/reward.rs)
+use super::mic_access::MicAccess; // asks for the microphone when it's off
 use crate::models::{model_dir, use_model, use_model_manager, ModelStatus};
-use crate::state::{use_settings, ModelKind};
+use crate::progress::{self, Answer, AnswerResult, Track};
+use crate::speaking::{self, SpeakItem, SpeakScore, Verdict};
+use crate::state::{self, use_settings, ModelKind};
+use crate::{speech, store};
 
-/// Test page for the pronunciation model: record yourself and see
-/// which phonemes the model heard. Scoring against target sentences
-/// comes once the lesson file exists.
+/// Things to say in one round.
+const ROUND_SIZE: usize = 5;
+/// Tries per text in a round before moving on.
+const MAX_TRIES: u32 = 3;
+/// Bars in the sound bar.
+const BAR_COUNT: usize = 48;
+
+fn load_round() -> Vec<SpeakItem> {
+    let Some(root) = state::app_data_dir() else { return Vec::new() };
+    store::read(|c| speaking::speak_items(c, &root, ROUND_SIZE, progress::speaking_greens_needed())).unwrap_or_default()
+}
+
+fn answer_result(v: Verdict) -> AnswerResult {
+    match v {
+        Verdict::Green => AnswerResult::Green,
+        Verdict::Yellow => AnswerResult::Yellow,
+        Verdict::Red => AnswerResult::Red,
+    }
+}
+
 #[component]
 pub fn PracticeSpeak() -> Element {
+    let theme = use_theme();
+    let data = use_app_data();
     let status = use_model(ModelKind::Pronunciation);
     let manager = use_model_manager();
     let settings = use_settings();
 
+    let mut items = use_signal(load_round);
+    let mut index = use_signal(|| 0usize);
+    let mut tries = use_signal(|| 0u32);
     let mut recorder = use_signal(|| None::<Recorder>);
     let mut analyzing = use_signal(|| false);
-    let mut result = use_signal(|| None::<Result<String, String>>);
-    let mut seconds = use_signal(|| 0.0_f32);
+    let mut scored = use_signal(|| None::<SpeakScore>);
+    let mut error = use_signal(|| None::<String>);
+    // is the microphone on? MicAccess flips this when the learner allows it
+    let mut mic_on = use_signal(crate::permissions::mic_allowed);
+    // the live sound bar while recording, and your recording's bars afterwards
+    let mut live = use_signal(Vec::<f32>::new);
+    let mut bars = use_signal(Vec::<f32>::new);
+    let mut duration = use_signal(|| 0.0f32);
+    // the word tapped for details
+    let mut picked = use_signal(|| None::<usize>);
+    // round totals
+    let mut greens = use_signal(|| 0u32);
+    let mut coins = use_signal(|| 0u32);
+    let mut xp = use_signal(|| 0.0f32);
+    // words that moved up this round
+    let mut moved = use_signal(Vec::<String>::new);
 
-    let dark = settings.read().dark_mode;
-    let card = if dark { "bg-gray-800 text-white" } else { "bg-gray-100 text-black" };
-
-    let secs = format!("{:.1}", seconds());
     let ready = matches!(status(), ModelStatus::Ready(ModelKind::Pronunciation));
-    let recording = recorder.read().is_some();
-
-    // what to show above the button
-    let status_text = match status() {
+    let status_line: Option<String> = match status() {
         ModelStatus::Ready(ModelKind::Pronunciation) => None,
-        ModelStatus::Loading(ModelKind::Pronunciation) => {
-            Some("Loading pronunciation model…".to_string())
-        }
+        ModelStatus::Loading(ModelKind::Pronunciation) => Some(theme.t("Getting the listener ready…").to_string()),
         ModelStatus::Failed(ModelKind::Pronunciation, e) => {
             let folder = model_dir(&settings.read().models.pronunciation.model_id)
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
-            Some(format!("Couldn't load the model: {e}\n\nPut model.onnx and vocab.json in:\n{folder}"))
+            Some(format!(
+                "{}\n{e}\n{folder}",
+                theme.t("The listener isn't downloaded yet. Get it in Settings → Pronunciation.")
+            ))
         }
-        _ => Some("The pronunciation model is turned off in Settings.".to_string()),
+        _ => Some(theme.t("The pronunciation model is turned off in Settings.").to_string()),
     };
 
-    let button_label = if recording {
-        "Stop"
-    } else if analyzing() {
-        "Analyzing…"
-    } else {
-        "Record"
+    let list = items();
+    let header = rsx! {
+        ScreenHeader { title: theme.t("Speaking"), size: Size::Sm }
     };
-    let button_class = if recording {
-        "w-full py-4 rounded-xl text-lg font-semibold bg-red-600 text-white"
+
+    // nothing to say yet
+    if list.is_empty() {
+        return rsx! {
+            div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
+                {header}
+                div { class: "px-4 flex flex-col gap-4",
+                    Card {
+                        title: theme.t("Nothing to say yet"),
+                        subtitle: theme.t("Learn a few words in Matching first: phrases and story sentences with them show up here."),
+                    }
+                }
+            }
+        };
+    }
+
+    // round done: the reward screen
+    if index() >= list.len() {
+        let line = theme.t("{g} of {n} green").replace("{g}", &greens().to_string()).replace("{n}", &list.len().to_string());
+        return rsx! {
+            RoundReward {
+                game: theme.t("Speaking"),
+                score: line,
+                great: greens() as usize * 5 >= list.len() * 4,
+                coins: coins(),
+                xp: xp(),
+                words: moved(),
+                on_again: move |_| {
+                    items.set(load_round());
+                    index.set(0);
+                    tries.set(0);
+                    scored.set(None);
+                    greens.set(0);
+                    coins.set(0);
+                    xp.set(0.0);
+                    moved.set(Vec::new());
+                },
+            }
+        };
+    }
+
+    let item = list[index()].clone();
+    let recording = recorder.read().is_some();
+    let result = scored();
+    let done_with_item = matches!(&result, Some(r) if r.verdict == Verdict::Green) || tries() >= MAX_TRIES;
+
+    let kicker = theme.t("{i} of {n}").replace("{i}", &(index() + 1).to_string()).replace("{n}", &list.len().to_string());
+    let (source_label, source_tone) = match item.source {
+        "review" => (theme.t("Again, to make it stick"), Tone::Blue),
+        "book" => (theme.t("From your books"), Tone::Pink),
+        "teaser" => (theme.t("Preview: not unlocked yet"), Tone::Neutral),
+        _ => (theme.t("Phrase"), Tone::Gold),
+    };
+    let verdict_line = result.as_ref().map(|r| match r.verdict {
+        Verdict::Green => theme.t("Perfetto! That one's green.").to_string(),
+        Verdict::Yellow => theme.t("Almost. Tap a yellow or red word to hear it, then try again.").to_string(),
+        Verdict::Red => theme.t("Not quite. Listen, then say it slowly.").to_string(),
+    });
+
+    // record / stop: stopping sends the audio to the model thread, then scores each sound
+    let item_for_record = item.clone();
+    let record = move |_: MouseEvent| {
+        let current = recorder.write().take();
+        match current {
+            Some(rec) => {
+                let audio = rec.finish();
+                if (audio.len() as f32) < TARGET_RATE as f32 * 0.4 {
+                    error.set(Some(theme.t("That was too short. Hold the button a little longer.").to_string()));
+                    return;
+                }
+                bars.set(speaking::loudness_bars(&audio, BAR_COUNT));
+                duration.set(audio.len() as f32 / TARGET_RATE as f32);
+                analyzing.set(true);
+                let manager = manager.clone();
+                let item = item_for_record.clone();
+                spawn(async move {
+                    match manager.recognize_sounds(audio).await {
+                        Ok(heard) => {
+                            let tokens: Vec<(String, f32, f32, f32)> =
+                                heard.into_iter().map(|h| (h.token, h.start, h.end, h.prob)).collect();
+                            let target = speaking::target_sounds(&item.text);
+                            let result = speaking::score_timed(&target, &speaking::heard_timed(&tokens));
+                            // save the try, and give each familiar word (and the phrase) its spoken result
+                            let outcome = store::write(|tx| {
+                                speaking::save_attempt(tx, &item, &result)?;
+                                let mut added = (0u32, 0.0f32, Vec::<String>::new());
+                                for term in item.term_ids.iter().chain(item.phrase_id.iter()) {
+                                    let answer = Answer {
+                                        term_id: term.clone(),
+                                        activity: "pronounce.repeat".to_string(),
+                                        track: Track::Speaking,
+                                        result: answer_result(result.verdict),
+                                        was_new: false,
+                                        response_ms: None,
+                                    };
+                                    let o = progress::record_answer(tx, &answer)?;
+                                    added.0 += o.coins_added;
+                                    added.1 += o.xp_added;
+                                    added.2.extend(o.status_changes.into_iter().map(|(term, _)| term));
+                                }
+                                Ok(added)
+                            });
+                            if let Some((c, x, terms)) = outcome {
+                                coins.set(coins() + c);
+                                xp.set(xp() + x);
+                                for term in terms {
+                                    let text = store::read(|c| {
+                                        c.query_row("SELECT text FROM terms WHERE id = ?1", rusqlite::params![term], |r| r.get::<_, String>(0))
+                                    })
+                                    .unwrap_or(term);
+                                    if !moved.read().contains(&text) {
+                                        moved.write().push(text);
+                                    }
+                                }
+                            }
+                            if result.verdict == Verdict::Green {
+                                greens.set(greens() + 1);
+                            }
+                            tries.set(tries() + 1);
+                            // open the first word that needs work
+                            picked.set(result.words.iter().position(|w| w.verdict != Verdict::Green));
+                            scored.set(Some(result));
+                            data.refresh_after_practice();
+                        }
+                        Err(e) => error.set(Some(e)),
+                    }
+                    analyzing.set(false);
+                });
+            }
+            None => match Recorder::start() {
+                Ok(rec) => {
+                    error.set(None);
+                    scored.set(None);
+                    picked.set(None);
+                    bars.set(Vec::new());
+                    live.set(Vec::new());
+                    // the live sound bar: a small thread reads the mic level ~12 times a second
+                    let meter = rec.meter();
+                    let (tx, mut rx) = futures_channel::mpsc::unbounded::<f32>();
+                    std::thread::spawn(move || {
+                        while meter.running() {
+                            std::thread::sleep(std::time::Duration::from_millis(80));
+                            if tx.unbounded_send(meter.level()).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    spawn(async move {
+                        use futures_util::StreamExt;
+                        while let Some(level) = rx.next().await {
+                            let mut l = live.write();
+                            l.push(level);
+                            let len = l.len();
+                            if len > BAR_COUNT {
+                                l.drain(..len - BAR_COUNT);
+                            }
+                        }
+                    });
+                    recorder.set(Some(rec));
+                }
+                Err(e) => error.set(Some(e)),
+            },
+        }
+    };
+
+    let next = move |_: MouseEvent| {
+        index.set(index() + 1);
+        tries.set(0);
+        scored.set(None);
+        picked.set(None);
+        bars.set(Vec::new());
+        error.set(None);
+    };
+
+    let text_to_hear = item.text.clone();
+    let mic_label = if recording {
+        theme.t("Stop")
+    } else if analyzing() {
+        theme.t("Listening…")
+    } else if result.is_some() {
+        theme.t("Try again")
     } else {
-        "w-full py-4 rounded-xl text-lg font-semibold bg-green-600 text-white disabled:opacity-50"
+        theme.t("Say it")
+    };
+    let mic_icon = if recording { rsx! { Square { class: "size-5" } } } else { rsx! { Mic { class: "size-5" } } };
+    let mic_tone = if recording { Tone::Coral } else { Tone::Green };
+    let tries_line = theme.t("Try {t} of {m}").replace("{t}", &tries().to_string()).replace("{m}", &MAX_TRIES.to_string());
+
+    // the sound bar: live while recording, your recording coloured by sound afterwards
+    let tone_class = |v: Option<Verdict>| -> &'static str {
+        match v {
+            Some(Verdict::Green) => theme.tone(Tone::Green).fill,
+            Some(Verdict::Yellow) => theme.tone(Tone::Gold).fill,
+            Some(Verdict::Red) => theme.tone(Tone::Coral).fill,
+            None => theme.tone(Tone::Neutral).fill,
+        }
+    };
+    let bar_cells: Vec<(usize, String, f32)> = if recording {
+        let l = live();
+        let pad = BAR_COUNT.saturating_sub(l.len());
+        (0..BAR_COUNT)
+            .map(|i| {
+                let v = if i < pad { 0.0 } else { l[i - pad] };
+                (i, format!("flex-1 rounded-full transition-all duration-75 {}", theme.tone(Tone::Coral).fill), (v * 100.0).max(6.0))
+            })
+            .collect()
+    } else {
+        let b = bars();
+        let secs = duration();
+        b.iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let t = (i as f32 + 0.5) / b.len().max(1) as f32 * secs;
+                let verdict = result.as_ref().and_then(|r| speaking::verdict_at(r, t));
+                (i, format!("flex-1 rounded-full {}", tone_class(verdict)), (v * 100.0).max(6.0))
+            })
+            .collect()
+    };
+    let show_bar = recording || !bars().is_empty();
+
+    // the big number
+    let accuracy = result.as_ref().map(|r| r.accuracy);
+    let (acc_text, acc_class) = match accuracy {
+        Some(a) => (
+            format!("{a}%"),
+            format!(
+                "text-5xl font-extrabold {}",
+                if a >= 80 { theme.tone(Tone::Green).fg } else if a >= 60 { theme.tone(Tone::Gold).fg } else { theme.tone(Tone::Coral).fg }
+            ),
+        ),
+        None => (String::new(), String::new()),
+    };
+
+    // the words: tap one to hear it and see its sounds
+    // (index, shown word, word to speak, class): the word twice, since rsx uses both
+    let word_chips: Vec<(usize, String, String, String)> = match &result {
+        Some(r) => r
+            .words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let tone = match w.verdict {
+                    Verdict::Green => theme.tone(Tone::Green),
+                    Verdict::Yellow => theme.tone(Tone::Gold),
+                    Verdict::Red => theme.tone(Tone::Coral),
+                };
+                let ring = if picked() == Some(i) { "ring-2 ring-offset-1" } else { "" };
+                (i, w.word.clone(), w.word.clone(), format!("px-3 py-1.5 rounded-xl text-lg font-bold border-2 {} {} {}", tone.soft, tone.border, ring))
+            })
+            .collect(),
+        None => speaking::target_sounds(&item.text)
+            .into_iter()
+            .enumerate()
+            .map(|(i, w)| (i, w.word.clone(), w.word, "px-1 text-2xl font-bold".to_string()))
+            .collect(),
+    };
+    let detail = match (&result, picked()) {
+        (Some(r), Some(i)) => r.words.get(i).map(|w| {
+            let line = if w.verdict == Verdict::Green {
+                theme.t("Spot on.").to_string()
+            } else if w.heard.is_empty() {
+                theme.t("Expected {e}, heard nothing").replace("{e}", &w.expected)
+            } else {
+                theme.t("Expected {e}, heard {h}").replace("{e}", &w.expected).replace("{h}", &w.heard)
+            };
+            (w.word.clone(), line)
+        }),
+        _ => None,
     };
 
     rsx! {
-        div { class: "p-4 space-y-4",
-            h1 { class: "text-xl font-semibold", "Speaking practice" }
+        div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
+            ScreenHeader { title: theme.t("Speaking"), kicker, size: Size::Sm }
+            div { class: "px-4 flex flex-col gap-5",
+                Progress { value: index() as f32, max: list.len() as f32, tone: Tone::Green }
 
-            if let Some(text) = status_text {
-                p { class: "p-3 rounded-lg text-sm whitespace-pre-wrap {card}", "{text}" }
-            }
+                if let Some(line) = status_line {
+                    Card { title: line }
+                }
 
-            button {
-                class: button_class,
-                disabled: !ready || analyzing(),
-                onclick: move |_| {
-                    // Take the recorder out first so the signal isn't
-                    // borrowed while we set it again below.
-                    let current = recorder.write().take();
-
-                    match current {
-                        // Stop: send the audio to the model thread
-                        Some(rec) => {
-                            let audio = rec.finish();
-                            seconds.set(audio.len() as f32 / TARGET_RATE as f32);
-                            analyzing.set(true);
-
-                            let manager = manager.clone();
-                            spawn(async move {
-                                let phonemes = manager.recognize_phonemes(audio).await;
-                                result.set(Some(phonemes.map(|p| p.join(" "))));
-                                analyzing.set(false);
-                            });
-                        }
-                        None => {
-                            match Recorder::start() {
-                                Ok(rec) => {
-                                    result.set(None);
-                                    recorder.set(Some(rec));
-                                }
-                                Err(e) => result.set(Some(Err(e))),
+                div { class: "flex flex-col items-center gap-3 pt-2 text-center",
+                    Pill { label: source_label, tone: source_tone, size: Size::Sm }
+                    div { class: "flex flex-wrap justify-center gap-2",
+                        for (i , word , spoken , class) in word_chips {
+                            button {
+                                class: class,
+                                onclick: move |_| {
+                                    speech::say(&spoken);
+                                    picked.set(Some(i));
+                                },
+                                "{word}"
                             }
                         }
                     }
-                },
-                "{button_label}"
-            }
+                    Button {
+                        icon: rsx! { Volume2 { class: "size-5" } },
+                        label: theme.t("Hear it"),
+                        variant: ButtonVariant::Outline,
+                        tone: Tone::Blue,
+                        onclick: move |_| speech::say(&text_to_hear),
+                    }
+                }
 
-            {
-                match result() {
-                    Some(Ok(phonemes)) => rsx! {
-                        div { class: "p-3 rounded-lg space-y-1 {card}",
-                            p { class: "text-sm opacity-70", "Heard ({secs}s):" }
-                            p { class: "text-2xl tracking-wide",
-                                if phonemes.is_empty() {
-                                    "(nothing recognized)"
-                                } else {
-                                    "/{phonemes}/"
-                                }
+                // accuracy and the sound bar
+                if show_bar {
+                    div { class: format!("rounded-[22px] border p-4 flex flex-col gap-3 {} {}", theme.surface(), theme.line()),
+                        if accuracy.is_some() {
+                            div { class: "flex items-end justify-between",
+                                span { class: format!("text-sm {}", theme.muted()), {theme.t("Accuracy")} }
+                                span { class: acc_class, "{acc_text}" }
                             }
                         }
-                    },
-                    Some(Err(e)) => rsx! {
-                        p { class: "p-3 rounded-lg text-sm text-red-500 {card}", "{e}" }
-                    },
-                    None => rsx! {},
+                        div { class: "flex items-center gap-[3px] h-16",
+                            for (i , class , pct) in bar_cells {
+                                div { key: "{i}", class: class, style: "height: {pct}%" }
+                            }
+                        }
+                        if accuracy.is_some() {
+                            div { class: format!("flex justify-center gap-4 text-xs {}", theme.muted()),
+                                span { class: theme.tone(Tone::Green).fg, {theme.t("● right")} }
+                                span { class: theme.tone(Tone::Gold).fg, {theme.t("● unclear")} }
+                                span { class: theme.tone(Tone::Coral).fg, {theme.t("● off")} }
+                            }
+                        }
+                    }
+                }
+
+                if let Some((word, line)) = detail {
+                    div { class: format!("rounded-2xl border p-3 flex items-center gap-3 {} {}", theme.surface(), theme.line()),
+                        span { class: "font-bold text-lg", "{word}" }
+                        span { class: format!("text-sm flex-1 {}", theme.muted()), "{line}" }
+                    }
+                }
+
+                if let Some(line) = verdict_line {
+                    p { class: "text-center font-semibold", "{line}" }
+                }
+                if tries() > 0 && !done_with_item {
+                    p { class: format!("text-center text-xs {}", theme.muted()), "{tries_line}" }
+                }
+                if let Some(e) = error() {
+                    p { class: format!("text-center text-sm {}", theme.tone(Tone::Coral).fg), "{e}" }
+                }
+
+                if done_with_item {
+                    Button {
+                        label: theme.t("Next"),
+                        icon: rsx! { ArrowRight { class: "size-4" } },
+                        tone: Tone::Green,
+                        full_width: true,
+                        onclick: next,
+                    }
+                } else if !mic_on() {
+                    MicAccess { on_allowed: move |_| mic_on.set(true) }
+                } else {
+                    Button {
+                        label: mic_label,
+                        icon: mic_icon,
+                        tone: mic_tone,
+                        active: recording,
+                        loading: analyzing(),
+                        disabled: !ready || analyzing(),
+                        full_width: true,
+                        onclick: record,
+                    }
+                }
+
+                if coins() > 0 {
+                    div { class: "flex justify-center",
+                        Pill {
+                            label: "",
+                            value: format!("+{}", coins()),
+                            icon: rsx! { Coins { class: "size-3.5" } },
+                            tone: Tone::Gold,
+                            size: Size::Sm,
+                        }
+                    }
                 }
             }
         }

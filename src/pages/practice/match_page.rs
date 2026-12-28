@@ -3,13 +3,15 @@
 //! loop (progress.rs), so words move toward familiar as you play.
 
 use dioxus::prelude::*;
-use icons::{Check, RotateCcw, Sparkles, X};
+use icons::{Check, RotateCcw, Sparkles, Volume2, X};
 
 use crate::app_data::use_app_data;
 use crate::components::*;
+use super::reward::RoundReward; // the end-of-round screen (pages/practice/reward.rs)
 use crate::progress::{self, Answer, AnswerResult, Track};
 use crate::screens::practice::data::{self, Game, RoundTerm};
 use crate::store;
+use crate::speech;
 
 const ROUND_SIZE: usize = 10;
 const NEW_SHARE: f32 = 0.2;
@@ -29,8 +31,35 @@ struct Question {
     options: Vec<RoundTerm>,
 }
 
+/// A new seed every round, so answers never sit in the same boxes twice.
+fn round_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(7)
+}
+
+/// splitmix64: a small, good-enough random step (no extra crate needed).
+fn next_random(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// Mix the boxes (Fisher–Yates), so the answer can be in any of them.
+fn shuffle<T>(items: &mut [T], state: &mut u64) {
+    for i in (1..items.len()).rev() {
+        let j = (next_random(state) % (i as u64 + 1)) as usize;
+        items.swap(i, j);
+    }
+}
+
 /// Every term twice: first word → picture, then picture → word in another order.
-fn questions(round: &[RoundTerm], pool: &[RoundTerm]) -> Vec<Question> {
+/// `seed` mixes which others show up and where the answer sits.
+fn questions(round: &[RoundTerm], pool: &[RoundTerm], seed: u64) -> Vec<Question> {
+    let mut state = seed;
     let mut out = Vec::new();
     let n = round.len();
     let second: Vec<usize> = (0..n).map(|i| (i * 3 + 1) % n.max(1)).collect();
@@ -44,9 +73,10 @@ fn questions(round: &[RoundTerm], pool: &[RoundTerm]) -> Vec<Question> {
     }
     for (q, (i, word_first)) in order.into_iter().enumerate() {
         let term = round[i].clone();
-        let mut options = data::distractors(pool, &term.id, 3, q * 5 + i);
-        let at = (q * 7 + i) % (options.len() + 1);
-        options.insert(at, term.clone());
+        let mut options = data::distractors(pool, &term.id, 3, (next_random(&mut state) as usize) ^ (q * 5 + i));
+        options.push(term.clone());
+        // the answer goes in a random box, different every question and round
+        shuffle(&mut options, &mut state);
         out.push(Question { term, word_first, options });
     }
     out
@@ -64,12 +94,13 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
     let data = use_app_data();
     let mut quiz = use_signal(|| {
         let (round, pool) = new_round();
-        questions(&round, &pool)
+        questions(&round, &pool, round_seed())
     });
     let mut index = use_signal(|| 0usize);
     let mut chosen = use_signal(|| None::<String>);
     let mut right = use_signal(|| 0u32);
     let mut xp = use_signal(|| 0.0f32);
+    let mut coins = use_signal(|| 0u32);
     let mut learned = use_signal(Vec::<String>::new);
 
     let all = quiz();
@@ -89,60 +120,28 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
         };
     }
 
-    // ── round finished ──
+    // ── round finished: the reward screen ──
     if index() >= total {
-        let words = learned();
         let summary = fill2(theme.t("{n} of {t} right"), right(), total as u32);
-        let xp_line = format!("+{} XP", xp().round() as u32);
         return rsx! {
-            div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
-                ScreenHeader {
-                    title: theme.t("Round done"),
-                    kicker: theme.t("Matching"),
-                    size: Size::Sm,
-                    on_back: move |_| on_exit.call(()),
-                }
-                div { class: "px-4 pt-2 flex flex-col gap-4",
-                    Card {
-                        tone: Tone::Green,
-                        variant: CardVariant::Tinted,
-                        icon: rsx! { Sparkles { class: "size-5" } },
-                        title: summary,
-                        subtitle: xp_line,
-                    }
-                    if !words.is_empty() {
-                        Card {
-                            tone: Tone::Gold,
-                            kicker: theme.t("New keys"),
-                            title: theme.t("These words are now familiar"),
-                            div { class: "flex flex-wrap gap-2 mt-3",
-                                for word in words {
-                                    Pill { label: word, tone: Tone::Gold }
-                                }
-                            }
-                        }
-                    }
-                    Button {
-                        label: theme.t("Play again"),
-                        icon: rsx! { RotateCcw { class: "size-4" } },
-                        full_width: true,
-                        onclick: move |_| {
-                            let (round, pool) = new_round();
-                            quiz.set(questions(&round, &pool));
-                            index.set(0);
-                            chosen.set(None);
-                            right.set(0);
-                            xp.set(0.0);
-                            learned.set(Vec::new());
-                        },
-                    }
-                    Button {
-                        label: theme.t("Done"),
-                        variant: ButtonVariant::Outline,
-                        full_width: true,
-                        onclick: move |_| on_exit.call(()),
-                    }
-                }
+            RoundReward {
+                game: theme.t("Matching"),
+                score: summary,
+                great: right() as usize * 10 >= total * 9,
+                coins: coins(),
+                xp: xp(),
+                words: learned(),
+                on_again: move |_| {
+                    let (round, pool) = new_round();
+                    quiz.set(questions(&round, &pool, round_seed()));
+                    index.set(0);
+                    chosen.set(None);
+                    right.set(0);
+                    xp.set(0.0);
+                    coins.set(0);
+                    learned.set(Vec::new());
+                },
+                on_done: move |_| on_exit.call(()),
             }
         };
     }
@@ -196,6 +195,7 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
         };
         if let Some(outcome) = store::write(|tx| progress::record_answer(tx, &answer)) {
             xp.set(xp() + outcome.xp_added);
+                coins.set(coins() + outcome.coins_added);
             for (term, status) in outcome.status_changes {
                 if status == "familiar" && term == question_term.id {
                     learned.write().push(question_term.text.clone());
@@ -204,6 +204,8 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
         }
         if correct {
             right.set(right() + 1);
+            // hear the word as soon as you get it right
+            speech::say(&question_term.text);
         }
         chosen.set(Some(id));
     };
@@ -223,7 +225,7 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
                     if q.word_first {
                         div { class: "text-4xl font-extrabold", "{q.term.text}" }
                     } else {
-                        div { class: "text-7xl", "{q.term.picture}" }
+                        {crate::pictures::view(&q.term.id, "text-7xl", "size-36")}
                     }
                     p { class: format!("text-sm {}", theme.muted()), {instruction} }
                 }
@@ -238,7 +240,11 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
                                 let mut choose = choose.clone();
                                 move |_| choose(id.clone())
                             },
-                            if q.word_first { "{option.picture}" } else { "{option.text}" }
+                            if q.word_first {
+                                {crate::pictures::view(&option.id, "text-5xl", "size-24")}
+                            } else {
+                                "{option.text}"
+                            }
                         }
                     }
                 }
@@ -250,6 +256,16 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
                         size: Size::Sm,
                         icon: feedback_icon,
                         title: feedback,
+                    }
+                    Button {
+                        label: format!("{} · {}", theme.t("Hear it"), q.term.text),
+                        icon: rsx! { Volume2 { class: "size-4" } },
+                        variant: ButtonVariant::Outline,
+                        full_width: true,
+                        onclick: {
+                            let text = q.term.text.clone();
+                            move |_| speech::say(&text)
+                        },
                     }
                     Button {
                         label: next_label,
@@ -275,11 +291,33 @@ mod tests {
     }
 
     #[test]
+    fn the_answer_moves_around() {
+        let round: Vec<RoundTerm> = (0..6).map(|i| term(&format!("t{i}"))).collect();
+        let pool: Vec<RoundTerm> = (0..20).map(|i| term(&format!("t{i}"))).collect();
+        let mut seen = [0u32; 4];
+        for seed in 0..20u64 {
+            for q in questions(&round, &pool, seed) {
+                let at = q.options.iter().position(|o| o.id == q.term.id).unwrap();
+                seen[at] += 1;
+            }
+        }
+        // every box holds the answer sometimes, none holds it most of the time
+        let total: u32 = seen.iter().sum();
+        for count in seen {
+            assert!(count > 0 && count < total / 2, "{seen:?}");
+        }
+        // two rounds with different seeds don't put answers in the same boxes
+        let a: Vec<usize> = questions(&round, &pool, 1).iter().map(|q| q.options.iter().position(|o| o.id == q.term.id).unwrap()).collect();
+        let b: Vec<usize> = questions(&round, &pool, 2).iter().map(|q| q.options.iter().position(|o| o.id == q.term.id).unwrap()).collect();
+        assert_ne!(a, b);
+    }
+
+    #[test]
     fn every_term_is_asked_both_ways() {
         for n in 1..=10 {
             let round: Vec<RoundTerm> = (0..n).map(|i| term(&format!("t{i}"))).collect();
             let pool: Vec<RoundTerm> = (0..20).map(|i| term(&format!("t{i}"))).collect();
-            let qs = questions(&round, &pool);
+            let qs = questions(&round, &pool, n as u64 * 31 + 1);
             assert_eq!(qs.len(), 2 * n);
             for t in &round {
                 assert_eq!(qs.iter().filter(|q| q.term.id == t.id && q.word_first).count(), 1);

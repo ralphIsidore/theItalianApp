@@ -23,6 +23,12 @@ ort = "=2.0.0-rc.12"
 cpal = "0.16"
 rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = "2"
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["common", "android-shared-stdcxx"] }
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+
 
 [features]
 default = ["mobile"]

@@ -1,0 +1,54 @@
+{
+  "id": "pack-restaurant",
+  "name": "Al ristorante",
+  "phrases": [
+    {
+      "text": "Un tavolo per due, per favore.",
+      "level": "A1"
+    },
+    {
+      "text": "Posso vedere il menù?",
+      "level": "A1"
+    },
+    {
+      "text": "Che cosa mi consiglia?",
+      "level": "A2"
+    },
+    {
+      "text": "Vorrei un bicchiere d'acqua.",
+      "level": "A1"
+    },
+    {
+      "text": "Per me una pizza margherita.",
+      "level": "A1"
+    },
+    {
+      "text": "Il conto, per favore.",
+      "level": "A1"
+    },
+    {
+      "text": "Posso pagare con la carta?",
+      "level": "A1"
+    },
+    {
+      "text": "È buonissimo!",
+      "level": "A1"
+    },
+    {
+      "text": "Sono allergico alle noci.",
+      "level": "A2"
+    },
+    {
+      "text": "Avete piatti vegetariani?",
+      "level": "A2"
+    },
+    {
+      "text": "Un caffè, per favore.",
+      "level": "A1"
+    },
+    {
+      "text": "Tutto a posto, grazie.",
+      "level": "A2"
+    }
+  ]
+}

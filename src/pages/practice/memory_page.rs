@@ -7,6 +7,7 @@ use icons::{RotateCcw, Sparkles};
 
 use crate::app_data::use_app_data;
 use crate::components::*;
+use super::reward::RoundReward; // the end-of-round screen (pages/practice/reward.rs)
 use crate::progress::{self, Answer, AnswerResult, Track};
 use crate::screens::practice::data::{self, Game, RoundTerm};
 use crate::store;
@@ -57,6 +58,7 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
     let mut found = use_signal(Vec::<usize>::new); // term indexes matched
     let mut moves = use_signal(|| 0u32);
     let mut xp = use_signal(|| 0.0f32);
+    let mut coins = use_signal(|| 0u32);
     let mut learned = use_signal(Vec::<String>::new);
 
     let (terms, cards) = table();
@@ -74,62 +76,32 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
         };
     }
 
-    // ── all pairs found ──
+    // ── all pairs found: the reward screen ──
     if found.read().len() >= terms.len() {
         let summary = theme
             .t("{n} pairs in {t} moves")
             .replace("{n}", &terms.len().to_string())
             .replace("{t}", &moves().to_string());
-        let xp_line = format!("+{} XP", xp().round() as u32);
-        let words = learned();
+        // a great round: few wasted flips
+        let great = moves() as usize <= terms.len() + 2;
         return rsx! {
-            div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
-                ScreenHeader {
-                    title: theme.t("Round done"),
-                    kicker: theme.t("Memory flip"),
-                    size: Size::Sm,
-                    on_back: move |_| on_exit.call(()),
-                }
-                div { class: "px-4 pt-2 flex flex-col gap-4",
-                    Card {
-                        tone: Tone::Blue,
-                        variant: CardVariant::Tinted,
-                        icon: rsx! { Sparkles { class: "size-5" } },
-                        title: summary,
-                        subtitle: xp_line,
-                    }
-                    if !words.is_empty() {
-                        Card {
-                            tone: Tone::Gold,
-                            kicker: theme.t("New keys"),
-                            title: theme.t("These words are now familiar"),
-                            div { class: "flex flex-wrap gap-2 mt-3",
-                                for word in words {
-                                    Pill { label: word, tone: Tone::Gold }
-                                }
-                            }
-                        }
-                    }
-                    Button {
-                        label: theme.t("Play again"),
-                        icon: rsx! { RotateCcw { class: "size-4" } },
-                        full_width: true,
-                        onclick: move |_| {
-                            table.set(new_table());
-                            up.set(Vec::new());
-                            found.set(Vec::new());
-                            moves.set(0);
-                            xp.set(0.0);
-                            learned.set(Vec::new());
-                        },
-                    }
-                    Button {
-                        label: theme.t("Done"),
-                        variant: ButtonVariant::Outline,
-                        full_width: true,
-                        onclick: move |_| on_exit.call(()),
-                    }
-                }
+            RoundReward {
+                game: theme.t("Memory flip"),
+                score: summary,
+                great,
+                coins: coins(),
+                xp: xp(),
+                words: learned(),
+                on_again: move |_| {
+                    table.set(new_table());
+                    up.set(Vec::new());
+                    found.set(Vec::new());
+                    moves.set(0);
+                    xp.set(0.0);
+                    coins.set(0);
+                    learned.set(Vec::new());
+                },
+                on_done: move |_| on_exit.call(()),
             }
         };
     }
@@ -141,24 +113,25 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
     let face = format!("rounded-2xl border-2 h-24 flex items-center justify-center text-center px-1 {} {}", theme.tone(Tone::Blue).soft, theme.tone(Tone::Blue).border);
     let done = format!("rounded-2xl border-2 h-24 flex items-center justify-center text-center px-1 opacity-70 {} {}", theme.tone(Tone::Green).soft, theme.tone(Tone::Green).border);
 
-    let shown: Vec<(usize, String, String)> = cards
+    // (card, class, label, term id when the face shows a picture)
+    let shown: Vec<(usize, String, String, Option<String>)> = cards
         .iter()
         .enumerate()
         .map(|(i, c)| {
             let t = &terms[c.term];
             let is_found = found.read().contains(&c.term);
             let is_up = up.read().contains(&i);
-            let (class, label) = if is_found || is_up {
+            let (class, label, pic) = if is_found || is_up {
                 let base = if is_found { done.clone() } else { face.clone() };
                 if c.picture {
-                    (format!("{base} text-4xl"), t.picture.clone())
+                    (format!("{base} text-4xl"), t.picture.clone(), Some(t.id.clone()))
                 } else {
-                    (format!("{base} text-sm font-bold"), t.text.clone())
+                    (format!("{base} text-sm font-bold"), t.text.clone(), None)
                 }
             } else {
-                (down.clone(), "?".to_string())
+                (down.clone(), "?".to_string(), None)
             };
-            (i, class, label)
+            (i, class, label, pic)
         })
         .collect();
 
@@ -191,6 +164,7 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
             };
             if let Some(outcome) = store::write(|tx| progress::record_answer(tx, &answer)) {
                 xp.set(xp() + outcome.xp_added);
+                coins.set(coins() + outcome.coins_added);
                 if outcome.status_changes.iter().any(|(id, s)| id == &term.id && s == "familiar") {
                     learned.write().push(term.text.clone());
                 }
@@ -213,14 +187,18 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
                 Progress { value: progress_value, tone: Tone::Blue }
                 p { class: format!("text-sm text-center {}", theme.muted()), {theme.t("Find each word and its picture")} }
                 div { class: "grid grid-cols-3 gap-2.5",
-                    for (i , class , label) in shown {
+                    for (i , class , label , pic) in shown {
                         button {
                             class: class,
                             onclick: {
                                 let mut flip = flip;
                                 move |_| flip(i)
                             },
-                            "{label}"
+                            if let Some(term) = pic {
+                                {crate::pictures::view(&term, "text-4xl", "size-20")}
+                            } else {
+                                "{label}"
+                            }
                         }
                     }
                 }

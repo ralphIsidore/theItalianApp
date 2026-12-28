@@ -3,6 +3,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, SizedSample, StreamConfig};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const TARGET_RATE: u32 = 16_000;
@@ -16,6 +17,39 @@ pub struct Recorder {
     stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
     sample_rate: u32,
+    running: Arc<AtomicBool>,
+}
+
+/// Reads how loud the microphone is while a recording runs, for a live
+/// sound bar. Cheap to clone and safe to use from another thread.
+#[derive(Clone)]
+pub struct LevelMeter {
+    samples: Arc<Mutex<Vec<f32>>>,
+    sample_rate: u32,
+    running: Arc<AtomicBool>,
+}
+
+impl LevelMeter {
+    /// Loudness of the last tenth of a second, 0.0 (silent) to about 1.0.
+    pub fn level(&self) -> f32 {
+        let buf = match self.samples.lock() {
+            Ok(b) => b,
+            Err(_) => return 0.0,
+        };
+        let window = (self.sample_rate as usize / 10).max(1);
+        let recent = &buf[buf.len().saturating_sub(window)..];
+        if recent.is_empty() {
+            return 0.0;
+        }
+        let rms = (recent.iter().map(|x| x * x).sum::<f32>() / recent.len() as f32).sqrt();
+        // speech is usually well under full scale: lift it so the bar moves
+        (rms * 6.0).min(1.0)
+    }
+
+    /// False once the recording has been finished.
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::Relaxed)
+    }
 }
 
 impl Recorder {
@@ -42,11 +76,17 @@ impl Recorder {
         }?;
         stream.play().map_err(|e| format!("Couldn't start recording: {e}"))?;
 
-        Ok(Self { stream, samples, sample_rate })
+        Ok(Self { stream, samples, sample_rate, running: Arc::new(AtomicBool::new(true)) })
+    }
+
+    /// A meter for the live sound bar while this recording runs.
+    pub fn meter(&self) -> LevelMeter {
+        LevelMeter { samples: self.samples.clone(), sample_rate: self.sample_rate, running: self.running.clone() }
     }
 
     /// Stop recording and return 16 kHz mono audio.
     pub fn finish(self) -> Vec<f32> {
+        self.running.store(false, Ordering::Relaxed); // the live meter stops too
         drop(self.stream); // stops the microphone
         let raw = std::mem::take(&mut *self.samples.lock().unwrap());
         let mut audio = resample(&raw, self.sample_rate, TARGET_RATE);

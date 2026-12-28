@@ -3,11 +3,11 @@
 
 use dioxus::prelude::*;
 use icons::{
-    BookMarked, BookOpen, Check, Coins, Flame, Gift, HandCoins, LifeBuoy, Mic, Package, Palette, Pin,
+    BookMarked, BookOpen, Check, Coins, Flame, Gift, HandCoins, Library, LifeBuoy, Mic, Package, Palette, Pin,
     ScrollText, ShoppingBag, Sparkles, Store, Zap,
 };
 
-use super::data::{self, BuyResult, HotItem, InventoryItem, ShopItem, WishItem, KINDS};
+use super::data::{self, BoxReward, BuyResult, HotItem, InventoryItem, ShopItem, WishItem, KINDS};
 use crate::app_data::{use_app_data, AppData};
 use crate::components::*;
 use crate::store;
@@ -48,12 +48,15 @@ fn kind_icon(kind: &str) -> Element {
 }
 
 /// Shop sections, in order: (category, heading, tone).
-const SHOP_SECTIONS: [(&str, &str, Tone); 7] = [
+const SHOP_SECTIONS: [(&str, &str, Tone); 9] = [
     ("lootBox", "Loot box", Tone::Coral),
     ("extraGeneration", "Extra generations", Tone::Pink),
     ("lifeline", "Lifelines", Tone::Green),
     ("voice", "Narrator voices", Tone::Blue),
-    ("theme", "Themes", Tone::Purple),
+    ("theme", "Themes · Colours", Tone::Purple),
+    // glows when you practise days in a row
+    ("aura", "Themes · Aura", Tone::Blue),
+    ("shelf_style", "Themes · Vault shelves", Tone::Gold),
     ("phrase_pack", "Phrase packs", Tone::Gold),
     ("bonus_chapter", "Bonus chapters", Tone::Coral),
 ];
@@ -74,6 +77,12 @@ fn shop_icon(category: &str) -> Element {
         },
         "theme" => rsx! {
             Palette { class: "size-5" }
+        },
+        "aura" => rsx! {
+            Sparkles { class: "size-5" }
+        },
+        "shelf_style" => rsx! {
+            Library { class: "size-5" }
         },
         "phrase_pack" => rsx! {
             BookOpen { class: "size-5" }
@@ -144,13 +153,30 @@ pub fn MarketScreen() -> Element {
         market.reload(app);
     };
     let buy = move |key: String| {
+        // an earned loot box: open it for free
+        if key == OPEN_EARNED_BOX {
+            let line = match store::write(data::open_earned_box) {
+                Some(Some(reward)) => reward_line(&theme, &reward),
+                _ => theme.t("No boxes waiting").to_string(),
+            };
+            flash.set(Some(line));
+            refresh_palette();
+            app.refresh_after_practice();
+            market.reload(app);
+            return;
+        }
         let line = match store::write(|tx| data::buy(tx, &key)) {
-            Some(BuyResult::Bought) => theme.t("Bought!"),
-            Some(BuyResult::NotEnoughCoins) => theme.t("Not enough coins"),
-            Some(BuyResult::AlreadyOwned) => theme.t("Owned"),
-            _ => theme.t("Coming soon"),
+            Some(BuyResult::Opened(reward)) => reward_line(&theme, &reward),
+            Some(BuyResult::Bought) => theme.t("Bought! It's ready to use.").to_string(),
+            Some(BuyResult::Activated) => theme.t("Now in use").to_string(),
+            Some(BuyResult::NotEnoughCoins) => theme.t("Not enough coins").to_string(),
+            Some(BuyResult::AlreadyOwned) => theme.t("Owned").to_string(),
+            _ => theme.t("Coming soon").to_string(),
         };
-        flash.set(Some(line.to_string()));
+        flash.set(Some(line));
+        // a new theme shows at once; new phrases reach the Vault
+        refresh_palette();
+        app.refresh_after_practice();
         market.reload(app);
     };
     let pin = move |key: String| {
@@ -338,11 +364,11 @@ fn ItemRow(item: InventoryItem, selling: bool, #[props(default)] on_sell: EventH
     let meta = format!("× {} · {}", item.quantity, fill(theme.t("{n} each"), price));
     let (k1, t1) = (item.item_kind.clone(), item.term_id.clone());
     let (k2, t2, all) = (item.item_kind.clone(), item.term_id.clone(), item.quantity);
-        let value_icon = if item.is_hot { rsx! {
-            Flame { class: "size-3.5" }
-        } } else { rsx! {
-            Coins { class: "size-3.5" }
-        } };
+    let value_icon = if item.is_hot { rsx! {
+        Flame { class: "size-3.5" }
+    } } else { rsx! {
+        Coins { class: "size-3.5" }
+    } };
     let value_tone = if item.is_hot { Tone::Coral } else { Tone::Gold };
 
     rsx! {
@@ -407,7 +433,7 @@ fn SellView(
 
     let worth: u32 = items.iter().filter_map(|i| i.value).sum();
     let action = if confirm() { theme.t("Tap again to sell everything") } else { theme.t("Sell everything") };
-        let action_tone = if confirm() { Tone::Coral } else { Tone::Gold };
+    let action_tone = if confirm() { Tone::Coral } else { Tone::Gold };
 
     rsx! {
         Card {
@@ -454,6 +480,8 @@ fn ShopView(
     let theme = use_theme();
 
     rsx! {
+        LootBoxPanel { coins, on_buy }
+
         section { class: "flex flex-col gap-2",
             div { class: "flex items-center gap-2",
                 span { class: theme.tone(Tone::Gold).fg,
@@ -485,12 +513,112 @@ fn ShopView(
     }
 }
 
+/// The key `on_buy` gets for "open an earned box".
+const OPEN_EARNED_BOX: &str = "openEarnedBox";
+
+/// What a loot box gave, as one line for the flash message.
+fn reward_line(theme: &Theme, reward: &BoxReward) -> String {
+    match reward {
+        BoxReward::Coins { amount, multiplier } if *multiplier > 1 => {
+            theme.t("×{m}! +{n} coins").replace("{m}", &multiplier.to_string()).replace("{n}", &amount.to_string())
+        }
+        BoxReward::Coins { amount, .. } => theme.t("+{n} coins: your coins back").replace("{n}", &amount.to_string()),
+        BoxReward::Pack { name, .. } => theme.t("Secret pack found: {p}! It's on your Vault shelf.").replace("{p}", name),
+        BoxReward::Unlock { name, category, .. } if category == "phrase_pack" => {
+            theme.t("Surprise! The {p} pack is yours.").replace("{p}", name)
+        }
+        BoxReward::Unlock { name, .. } => theme.t("Surprise! {p} is yours. Tap Use to switch.").replace("{p}", name),
+    }
+}
+
+/// Loot boxes: boxes you've earned, the odds, and the secret packs found so far.
+#[component]
+fn LootBoxPanel(coins: u32, on_buy: EventHandler<String>) -> Element {
+    let theme = use_theme();
+    let waiting = store::read(|c| Ok(data::boxes_waiting(c))).unwrap_or(0);
+    let to_next = store::read(|c| Ok(data::rounds_to_next_box(c))).unwrap_or(3);
+    let (coin_odds, pack_odds, surprise_odds) = store::read(data::box_odds).unwrap_or((45, 35, 20));
+    let collection = store::read(data::secret_collection).unwrap_or_default();
+    let found = collection.iter().filter(|(_, f)| *f).count();
+    let odds = theme
+        .t("Odds: coins ×1 to ×10 {c}% · secret pack {p}% · surprise {s}%. Never something you own.")
+        .replace("{c}", &coin_odds.to_string())
+        .replace("{p}", &pack_odds.to_string())
+        .replace("{s}", &surprise_odds.to_string());
+    let title = if waiting > 0 {
+        theme.t("{n} loot boxes waiting").replace("{n}", &waiting.to_string())
+    } else {
+        theme.t("Next free box in {n} practice rounds").replace("{n}", &to_next.to_string())
+    };
+    let gold = theme.tone(Tone::Gold);
+    let coral = theme.tone(Tone::Coral);
+    let found_line = theme
+        .t("Secret packs · {f} of {t} found")
+        .replace("{f}", &found.to_string())
+        .replace("{t}", &collection.len().to_string());
+
+    rsx! {
+        Card {
+            tone: Tone::Coral,
+            variant: CardVariant::Tinted,
+            icon: rsx! {
+                Gift { class: "size-5" }
+            },
+            title,
+            subtitle: odds,
+            div { class: "flex flex-col gap-3 mt-3",
+                if waiting > 0 {
+                    Button {
+                        label: theme.t("Open a box"),
+                        icon: rsx! {
+                            Gift { class: "size-4" }
+                        },
+                        tone: Tone::Coral,
+                        full_width: true,
+                        onclick: move |_| on_buy.call(OPEN_EARNED_BOX.to_string()),
+                    }
+                }
+                p { class: "text-sm font-semibold", "{found_line}" }
+                // a box for each secret pack: closed with a "?" until a loot box opens it
+                div { class: "grid grid-cols-4 gap-2",
+                    for (name , is_found) in collection {
+                        if is_found {
+                            div {
+                                class: format!(
+                                    "flex flex-col items-center gap-1 rounded-xl border-2 p-2 text-center {} {}",
+                                    gold.soft,
+                                    gold.border,
+                                ),
+                                Gift { class: "size-7" }
+                                span { class: "text-[11px] font-semibold leading-tight",
+                                    "{name}"
+                                }
+                            }
+                        } else {
+                            div {
+                                class: format!(
+                                    "relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-2 h-[72px] {} {}",
+                                    theme.surface(),
+                                    theme.line(),
+                                ),
+                                Package { class: format!("size-8 {}", theme.muted()) }
+                                span { class: format!("absolute top-1 right-1.5 text-xs font-extrabold {}", coral.fg),
+                                    "?"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn WishCard(wish: WishItem, coins: u32, on_buy: EventHandler<String>) -> Element {
     let theme = use_theme();
     let item = &wish.item;
     let ready = wish.to_go == 0;
-        let variant = if ready { CardVariant::Tinted } else { CardVariant::Plain };
     let name = if item.category == "lootBox" || item.category == "extraGeneration" || item.category == "lifeline" {
         theme.t(&item.name).to_string()
     } else {
@@ -505,11 +633,12 @@ fn WishCard(wish: WishItem, coins: u32, on_buy: EventHandler<String>) -> Element
     };
     let progress = if item.price == 0 { 1.0 } else { (coins as f32 / item.price as f32).min(1.0) };
     let key = item.key.clone();
+    let card_variant = if ready { CardVariant::Tinted } else { CardVariant::Plain };
 
     rsx! {
         Card {
             tone: Tone::Gold,
-            variant,
+            variant: card_variant,
             icon: shop_icon(&item.category),
             title: name,
             subtitle,
@@ -586,6 +715,12 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
     };
     let meta = if !item.on_sale {
         theme.t("Coming soon").to_string()
+    } else if item.active {
+        theme.t("In use").to_string()
+    } else if item.owned && data::is_look(&item.category) {
+        theme.t("Owned · tap Use to switch").to_string()
+    } else if item.owned && item.category == "phrase_pack" {
+        theme.t("Owned · in your Vault and speaking practice").to_string()
     } else if item.owned {
         theme.t("Owned").to_string()
     } else if coins < item.price {
@@ -594,7 +729,9 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
         fill(theme.t("{n} coins"), item.price)
     };
     let can_buy = item.on_sale && !item.owned && coins >= item.price;
-    let (buy_key, pin_key) = (item.key.clone(), item.key.clone());
+    let (buy_key, pin_key, use_key) = (item.key.clone(), item.key.clone(), item.key.clone());
+    let switchable = item.owned && !item.active && data::is_look(&item.category);
+    let owned_label = if item.active { theme.t("In use") } else { theme.t("Owned") };
     let pin_label = if item.pinned { theme.t("Unpin") } else { theme.t("Pin") };
 
     rsx! {
@@ -620,9 +757,16 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
                             onclick: move |_| on_pin.call(pin_key.clone()),
                         }
                     }
-                    if item.owned {
+                    if switchable {
+                        Button {
+                            label: theme.t("Use"),
+                            size: Size::Sm,
+                            variant: ButtonVariant::Outline,
+                            onclick: move |_| on_buy.call(use_key.clone()),
+                        }
+                    } else if item.owned {
                         Pill {
-                            label: theme.t("Owned"),
+                            label: owned_label,
                             icon: rsx! {
                                 Check { class: "size-3.5" }
                             },

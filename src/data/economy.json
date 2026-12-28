@@ -74,42 +74,42 @@
     "lifeline": 15
   },
   "lootBox": {
-    "rewards": [
+    "_note": "A box costs coins (prices.lootBox) or is earned. It never gives something you already own. Odds are shown in the Market.",
+    "outcomes": [
       {
         "type": "coins",
-        "weight": 30,
-        "min": 20,
-        "max": 80
+        "weight": 45,
+        "multipliers": [
+          {
+            "x": 1,
+            "weight": 40
+          },
+          {
+            "x": 2,
+            "weight": 35
+          },
+          {
+            "x": 4,
+            "weight": 20
+          },
+          {
+            "x": 10,
+            "weight": 5
+          }
+        ]
       },
       {
-        "type": "items",
-        "weight": 15,
-        "count": 3
+        "type": "secret_pack",
+        "weight": 35
       },
       {
-        "type": "unlockable",
-        "weight": 20,
-        "category": "theme"
-      },
-      {
-        "type": "unlockable",
-        "weight": 10,
-        "category": "voice"
-      },
-      {
-        "type": "unlockable",
-        "weight": 10,
-        "category": "phrase_pack"
-      },
-      {
-        "type": "unlockable",
-        "weight": 15,
-        "category": "bonus_chapter"
+        "type": "surprise",
+        "weight": 20
       }
     ],
-    "duplicateUnlockableRefund": 30,
-    "rollsPerBox": 3,
-    "_note": "Each box rolls 3 rewards. The screen reveals them one at a time. There is no item rarity."
+    "everyRounds": 3,
+    "perShelfGold": 1,
+    "everyFifthLevel": 1
   },
   "unlockables": [
     {
@@ -227,7 +227,7 @@
     }
   },
   "shelfRewards": {
-    "_note": "Paid once when a tier turns gold. Bigger tiers pay more.",
+    "_note": "Paid once when a tier turns gold (every word familiar or mastered, for now). Bigger tiers pay more.",
     "coinsPerTerm": 3,
     "minCoins": 10,
     "lootBoxesFromTier": 3,
@@ -236,5 +236,25 @@
   "wishlist": {
     "_note": "Pin shop items you want. The Market shows progress toward the price and which hot items would get you there fastest.",
     "maxPinned": 3
+  },
+  "masteryReward": {
+    "_note": "Coins for mastering a word, paid once. Each word gets a fixed amount in its level's range, in steps.",
+    "step": 5,
+    "none": {
+      "min": 15,
+      "max": 30
+    },
+    "A1": {
+      "min": 20,
+      "max": 40
+    },
+    "A2": {
+      "min": 40,
+      "max": 80
+    },
+    "B1": {
+      "min": 80,
+      "max": 120
+    }
   }
 }

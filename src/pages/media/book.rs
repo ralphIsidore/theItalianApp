@@ -1,15 +1,19 @@
-//! Media → Books: generate (soon), import a .txt or .md book, the book you're
-//! reading, your books with how ready you are for each, and the reader.
+//! Media → Books: generate a story from your words, import a .txt or .md book,
+//! the book you're reading, your books (all / generated / imported) with how
+//! ready you are for each, and the reader.
 //! Books live in the app folder; the list comes from SQLite (see library.rs).
 
 use dioxus::prelude::*;
-use icons::{BookOpen, ChevronLeft, ChevronRight, Download, Lock, Trash2, WandSparkles};
+use icons::{BookOpen, ChevronLeft, ChevronRight, Download, Lock, Trash2, WandSparkles, X};
 
 use super::BookItem;
 use crate::app_data::use_app_data;
 use crate::components::*;
 use crate::library::{self, ImportError};
-use crate::{state, store};
+use crate::models::{loaded_model, model_dir, use_model, use_story_writer, ModelStatus, StoryJob, StoryRequest};
+use crate::state::{use_settings, ModelKind};
+use crate::stories::{self, GenreStatus, Length, StoryOptions};
+use crate::{downloads, state, store};
 
 /// Put a number into a translated line such as "{n}%".
 fn fill(template: &str, n: u32) -> String {
@@ -46,7 +50,7 @@ fn prep_time(theme: &Theme, terms: u32) -> String {
     }
 }
 
-/// The picked files' names and contents (Dioxus 0.6 file API).
+/// The picked files' names and contents (Dioxus 0.7 file API).
 async fn picked_files(evt: &FormEvent) -> Vec<(String, Option<Vec<u8>>)> {
     let mut out = Vec::new();
     for file in evt.files() {
@@ -63,6 +67,24 @@ pub fn BookPage() -> Element {
     let mut reading = use_signal(|| None::<String>);
     let mut notice = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mut generating = use_signal(|| false);
+    let mut shelf = use_signal(|| 0usize); // 0 all, 1 generated, 2 imported
+    let writer = use_story_writer();
+    let job = writer.job;
+
+    // a story finished, maybe while you were on another screen: put it on the
+    // shelf, and open it if the Generate card is still open
+    let finished_writer = writer.clone();
+    use_effect(move || {
+        if let StoryJob::Done(id) = job() {
+            data.refresh_after_media();
+            if *generating.peek() {
+                generating.set(false);
+                finished_writer.clear();
+                reading.set(Some(id));
+            }
+        }
+    });
 
     if let Some(book_id) = reading() {
         return rsx! {
@@ -78,6 +100,22 @@ pub fn BookPage() -> Element {
 
     let books = data.books.read().clone();
     let current = books.iter().find(|b| b.opened && !b.finished).cloned();
+    let generated = books.iter().filter(|b| b.origin != "imported").count() as u32;
+    let imported = books.len() as u32 - generated;
+    let shown: Vec<BookItem> = books
+        .iter()
+        .filter(|b| match shelf() {
+            1 => b.origin != "imported",
+            2 => b.origin == "imported",
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    let shelves = [
+        fill(theme.t("All {n}"), books.len() as u32),
+        fill(theme.t("Generated {n}"), generated),
+        fill(theme.t("Imported {n}"), imported),
+    ];
 
     // the picker hands over the file's bytes; the library saves and indexes them
     let import = move |evt: FormEvent| async move {
@@ -100,6 +138,36 @@ pub fn BookPage() -> Element {
         data.refresh_after_media();
     };
 
+    // the story writer is busy or done, and the Generate card is closed
+    let writer_banner: Element = match job() {
+        _ if generating() => rsx! {},
+        StoryJob::Writing => rsx! {
+            p { class: format!("text-sm {}", theme.muted()), {theme.t("Writing your story… You can keep using the app.")} }
+        },
+        StoryJob::Done(id) => {
+            let read_writer = writer.clone();
+            let close_writer = writer.clone();
+            rsx! {
+                Card {
+                    tone: Tone::Green,
+                    variant: CardVariant::Tinted,
+                    size: Size::Sm,
+                    title: theme.t("Your new story is ready").to_string(),
+                    on_dismiss: move |_| close_writer.clear(),
+                    Button {
+                        label: theme.t("Read it"),
+                        icon: rsx! { BookOpen { class: "size-4" } },
+                        onclick: move |_| {
+                            read_writer.clear();
+                            reading.set(Some(id.clone()));
+                        },
+                    }
+                }
+            }
+        }
+        _ => rsx! {},
+    };
+
     let import_button = format!(
         "size-12 shrink-0 rounded-2xl border flex items-center justify-center cursor-pointer {} {} {}",
         theme.surface(),
@@ -114,11 +182,10 @@ pub fn BookPage() -> Element {
                 div { class: "flex-1",
                     Button {
                         label: theme.t("Generate"),
-                        icon: rsx! {
-                            WandSparkles { class: "size-5" }
-                        },
+                        icon: rsx! { WandSparkles { class: "size-5" } },
                         full_width: true,
-                        onclick: move |_| notice.set(Some(theme.t("Story generation is coming soon.").to_string())),
+                        active: generating(),
+                        onclick: move |_| generating.set(!generating()),
                     }
                 }
                 label {
@@ -142,6 +209,19 @@ pub fn BookPage() -> Element {
                 p { class: format!("text-sm {}", theme.muted()), {theme.t("Reading the book…")} }
             }
 
+            {writer_banner}
+
+            if generating() {
+                GenerateCard {
+                    on_close: move |_| generating.set(false),
+                    on_created: move |id: String| {
+                        generating.set(false);
+                        data.refresh_after_media();
+                        reading.set(Some(id));
+                    },
+                }
+            }
+
             if let Some(line) = notice() {
                 Card {
                     tone: Tone::Green,
@@ -153,24 +233,27 @@ pub fn BookPage() -> Element {
             }
 
             if let Some(book) = current {
-                ContinueCard {
-                    book,
-                    on_read: move |id: String| reading.set(Some(id)),
-                }
+                ContinueCard { book, on_read: move |id: String| reading.set(Some(id)) }
             }
 
             if books.is_empty() {
                 Card {
-                    icon: rsx! {
-                        BookOpen { class: "size-5" }
-                    },
+                    icon: rsx! { BookOpen { class: "size-5" } },
                     title: theme.t("No books yet"),
                     subtitle: theme.t("Import a .txt or .md book to start reading."),
                 }
             }
 
+            if !books.is_empty() {
+                div { class: "flex gap-4 text-sm font-semibold",
+                    for (i , label) in shelves.into_iter().enumerate() {
+                        ShelfTab { label, active: shelf() == i, on_pick: move |_| shelf.set(i) }
+                    }
+                }
+            }
+
             div { class: "flex flex-col gap-2",
-                for (i , book) in books.into_iter().enumerate() {
+                for (i , book) in shown.into_iter().enumerate() {
                     BookRow {
                         book,
                         cover: COVERS[i % COVERS.len()],
@@ -237,14 +320,7 @@ fn BookRow(book: BookItem, cover: Tone, on_open: EventHandler<String>) -> Elemen
             trailing: rsx! {
                 div { class: "flex flex-col items-end gap-1",
                     if locked {
-                        Pill {
-                            label: band_text.clone(),
-                            icon: rsx! {
-                                Lock { class: "size-3" }
-                            },
-                            tone,
-                            size: Size::Sm,
-                        }
+                        Pill { label: band_text.clone(), icon: rsx! { Lock { class: "size-3" } }, tone, size: Size::Sm }
                     } else {
                         Pill { label: band_text.clone(), tone, size: Size::Sm }
                     }
@@ -253,6 +329,241 @@ fn BookRow(book: BookItem, cover: Tone, on_open: EventHandler<String>) -> Elemen
                     }
                 }
             },
+        }
+    }
+}
+
+/// One shelf label above the list: "All 6", underlined when chosen.
+#[component]
+fn ShelfTab(label: String, active: bool, on_pick: EventHandler<()>) -> Element {
+    let theme = use_theme();
+    let class = if active {
+        format!("pb-1 border-b-2 {} {}", theme.text(), theme.tone(Tone::Green).border)
+    } else {
+        format!("pb-1 border-b-2 border-transparent {}", theme.muted())
+    };
+    rsx! {
+        button { class: class, onclick: move |_| on_pick.call(()), "{label}" }
+    }
+}
+
+/// A small choice chip; filled when chosen, dimmed when it can't be picked yet.
+#[component]
+fn Chip(label: String, selected: bool, #[props(default)] disabled: bool, on_pick: EventHandler<()>) -> Element {
+    let theme = use_theme();
+    let class = if selected {
+        format!("h-9 px-3 rounded-full text-xs font-bold {}", theme.tone(Tone::Green).solid)
+    } else if disabled {
+        format!("h-9 px-3 rounded-full text-xs font-semibold border opacity-50 {} {}", theme.line(), theme.muted())
+    } else {
+        format!("h-9 px-3 rounded-full text-xs font-semibold border {} {}", theme.line(), theme.muted())
+    };
+    rsx! {
+        button { class: class, disabled: disabled, onclick: move |_| on_pick.call(()), "{label}" }
+    }
+}
+
+/// Generate a story with the Stories model: a genre, only your words or a few
+/// new ones, short or longer, and a place. The model can only use words you're
+/// allowed to read; each story is checked again before it's saved.
+#[component]
+fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) -> Element {
+    let theme = use_theme();
+    // opening this card loads the Stories model (one model in memory at a time)
+    let status = use_model(ModelKind::Stories);
+    // stories are written app-wide, so leaving this page doesn't stop one
+    let writer = use_story_writer();
+    let job = writer.job;
+    let settings = use_settings();
+    let mut genre = use_signal(|| "everyday".to_string());
+    let mut new_words = use_signal(|| 0usize);
+    let mut longer = use_signal(|| false);
+    let mut topic = use_signal(|| None::<String>);
+    let mut error = use_signal(|| None::<String>); // only for the pattern stories
+    let writing = matches!(job(), StoryJob::Writing);
+    let topics = use_hook(|| store::read(stories::topics).unwrap_or_default());
+    let genres = use_hook(|| store::read(stories::genres).unwrap_or_else(stories::all_genres_open));
+
+    let ready = matches!(status(), ModelStatus::Ready(ModelKind::Stories));
+    // which model is writing (the file really in memory)
+    let writer_name: Option<String> = match loaded_model() {
+        Some((ModelKind::Stories, id)) if ready => Some(
+            format!(
+                "{} {}",
+                theme.t("Writing with"),
+                downloads::model_file(ModelKind::Stories, &id).map(|f| f.source.to_string()).unwrap_or(id)
+            ),
+        ),
+        _ => None,
+    };
+    let status_line: Option<String> = match status() {
+        ModelStatus::Ready(ModelKind::Stories) => None,
+        ModelStatus::Loading(ModelKind::Stories) => Some(theme.t("Getting the story writer ready…").to_string()),
+        // this build has no story writer yet (llama.cpp is parked): no file would help
+        ModelStatus::Failed(ModelKind::Stories, e) if e.contains("isn't built in") => {
+            Some(theme.t("The story writer isn't in this version of the app yet.").to_string())
+        }
+        ModelStatus::Failed(ModelKind::Stories, e) => {
+            let folder = model_dir(&settings.read().models.stories.model_id)
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            Some(format!("{}\n{e}\n{folder}/model.gguf", theme.t("The story writer couldn't start. Put the model file here:")))
+        }
+        _ => Some(theme.t("The story writer is turned off in Settings.").to_string()),
+    };
+
+    let options = move || StoryOptions {
+        new_words: new_words(),
+        length: if longer() { Length::Longer } else { Length::Short },
+        topic: topic(),
+        seed: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(1),
+    };
+
+    // the model writes in the background (models.rs): up to three tries,
+    // each checked word by word; the Books page opens the story when it's done
+    let start_writer = writer.clone();
+    let create = move |_: MouseEvent| {
+        let Some(root) = state::app_data_dir() else { return };
+        error.set(None);
+        start_writer.start(StoryRequest {
+            genre: genre(),
+            options: options(),
+            settings: settings.read().models.stories.clone(),
+            root,
+        });
+    };
+
+    // what went wrong last time, in your language
+    let (failure_line, draft) = match job() {
+        StoryJob::Failed(f) => {
+            let mut line = if f.translate { theme.t(&f.message).to_string() } else { f.message.clone() };
+            if let Some(no) = &f.why {
+                line = if no.words.is_empty() {
+                    format!("{line} ({})", theme.t(no.reason))
+                } else {
+                    format!("{line} ({}: {})", theme.t(no.reason), no.words.join(", "))
+                };
+            }
+            (Some(line), f.draft.clone())
+        }
+        _ => (None, None),
+    };
+    let error_line = error().or(failure_line);
+
+    // without the model: a plain story from sentence patterns
+    let simple = move |_: MouseEvent| {
+        let Some(root) = state::app_data_dir() else { return };
+        match stories::create_story(&root, &options()) {
+            Ok(id) => on_created.call(id),
+            Err(err) => error.set(Some(theme.t(err.message()).to_string())),
+        }
+    };
+
+    let box_class = format!(
+        "rounded-3xl border p-4 flex flex-col gap-3 {} {}",
+        theme.surface(),
+        theme.tone(Tone::Green).border
+    );
+    let label_class = format!("text-[11px] font-bold tracking-wider uppercase {}", theme.muted());
+    let create_label = if writing { theme.t("Writing your story…") } else { theme.t("Create story") };
+
+    rsx! {
+        div { class: box_class,
+            div { class: "flex items-center gap-2",
+                span { class: theme.tone(Tone::Green).fg, WandSparkles { class: "size-5" } }
+                h2 { class: "font-bold flex-1", {theme.t("Generate a story")} }
+                Button {
+                    icon: rsx! { X { class: "size-4" } },
+                    variant: ButtonVariant::Ghost,
+                    size: Size::Sm,
+                    round: true,
+                    aria_label: theme.t("Close"),
+                    onclick: move |_| on_close.call(()),
+                }
+            }
+
+            span { class: label_class.clone(), {theme.t("Kind of story")} }
+            div { class: "flex flex-wrap gap-2",
+                for g in genres.iter().cloned() {
+                    GenreChip { status: g, selected: genre(), on_pick: move |id: String| genre.set(id) }
+                }
+            }
+
+            div { class: "flex flex-wrap gap-2",
+                Chip { label: theme.t("Only my keys"), selected: new_words() == 0, on_pick: move |_| new_words.set(0) }
+                Chip { label: theme.t("+5 new words"), selected: new_words() == 5, on_pick: move |_| new_words.set(5) }
+                Chip { label: theme.t("Short"), selected: !longer(), on_pick: move |_| longer.set(false) }
+                Chip { label: theme.t("Longer"), selected: longer(), on_pick: move |_| longer.set(true) }
+            }
+            if !topics.is_empty() {
+                span { class: label_class.clone(), {theme.t("Where")} }
+                div { class: "flex flex-wrap gap-2",
+                    Chip { label: theme.t("Anywhere"), selected: topic().is_none(), on_pick: move |_| topic.set(None) }
+                    for (id , name) in topics.iter().cloned() {
+                        Chip {
+                            label: name,
+                            selected: topic().as_deref() == Some(id.as_str()),
+                            on_pick: move |_| topic.set(Some(id.clone())),
+                        }
+                    }
+                }
+            }
+
+            if let Some(name) = writer_name {
+                p { class: format!("text-xs {}", theme.muted()), "{name}" }
+            }
+            if let Some(line) = status_line {
+                p { class: format!("text-xs whitespace-pre-wrap break-all {}", theme.muted()), "{line}" }
+            }
+            if let Some(line) = error_line {
+                p { class: format!("text-sm {}", theme.tone(Tone::Coral).fg), "{line}" }
+            }
+            if let Some(text) = draft {
+                details { class: format!("text-xs {}", theme.muted()),
+                    summary { {theme.t("What it wrote")} }
+                    p { class: "whitespace-pre-wrap mt-1", "{text}" }
+                }
+            }
+            if ready {
+                Button {
+                    label: create_label,
+                    icon: rsx! { WandSparkles { class: "size-4" } },
+                    full_width: true,
+                    loading: writing,
+                    disabled: writing,
+                    onclick: create,
+                }
+            } else {
+                Button {
+                    label: theme.t("Write a simple one for now"),
+                    variant: ButtonVariant::Outline,
+                    full_width: true,
+                    onclick: simple,
+                }
+            }
+        }
+    }
+}
+
+/// A genre chip: picked, open, or showing how many words it still needs.
+#[component]
+fn GenreChip(status: GenreStatus, selected: String, on_pick: EventHandler<String>) -> Element {
+    let theme = use_theme();
+    let label = if status.open {
+        theme.t(status.name).to_string()
+    } else {
+        format!("{} · {}", theme.t(status.name), theme.t("{n} more words").replace("{n}", &status.missing.to_string()))
+    };
+    let id = status.id.clone();
+    rsx! {
+        Chip {
+            label,
+            selected: status.open && selected == status.id,
+            disabled: !status.open,
+            on_pick: move |_| on_pick.call(id.clone()),
         }
     }
 }
@@ -336,9 +647,7 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                     if number > 1 {
                         Button {
                             label: theme.t("Previous"),
-                            icon: rsx! {
-                                ChevronLeft { class: "size-4" }
-                            },
+                            icon: rsx! { ChevronLeft { class: "size-4" } },
                             variant: ButtonVariant::Outline,
                             onclick: move |_| {
                                 let n = number - 1;
@@ -350,9 +659,7 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                     div { class: "flex-1",
                         Button {
                             label: next_label,
-                            icon: rsx! {
-                                ChevronRight { class: "size-4" }
-                            },
+                            icon: rsx! { ChevronRight { class: "size-4" } },
                             full_width: true,
                             onclick: move |_| {
                                 let done = current_id.clone();
@@ -370,9 +677,7 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                 }
                 Button {
                     label: delete_label,
-                    icon: rsx! {
-                        Trash2 { class: "size-4" }
-                    },
+                    icon: rsx! { Trash2 { class: "size-4" } },
                     variant: ButtonVariant::Ghost,
                     tone: delete_tone,
                     onclick: move |_| {

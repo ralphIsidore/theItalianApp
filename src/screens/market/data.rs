@@ -4,6 +4,7 @@
 //! `&Transaction` (call through `store::write`). Every number comes from
 //! `data/economy.json`.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use rusqlite::{params, Connection, OptionalExtension, Result, Transaction};
@@ -241,6 +242,8 @@ pub struct ShopItem {
     pub name: String,
     pub price: u32,
     pub owned: bool,
+    /// an owned voice or theme that's the one in use now
+    pub active: bool,
     /// false while buying it isn't built yet (loot boxes, extra generations, lifelines)
     pub on_sale: bool,
     pub pinned: bool,
@@ -258,13 +261,15 @@ pub fn shop(conn: &Connection) -> Result<Vec<ShopItem>> {
         .collect::<Result<_>>()?;
 
     let e = economy();
+    let in_use: Vec<String> = LOOKS.iter().map(|c| active(conn, c)).collect();
     let mut items = Vec::new();
     let mut add = |key: String, category: &str, name: String, price: u32, owned: bool, on_sale: bool| {
         let pinned = pinned.contains(&key);
-        items.push(ShopItem { key, category: category.to_string(), name, price, owned, on_sale, pinned });
+        let active = owned && in_use.contains(&key);
+        items.push(ShopItem { key, category: category.to_string(), name, price, owned, active, on_sale, pinned });
     };
 
-    add("lootBox".into(), "lootBox", "Loot box".into(), num(&e["prices"]["lootBox"], 50.0) as u32, false, false);
+    add("lootBox".into(), "lootBox", "Loot box".into(), num(&e["prices"]["lootBox"], 50.0) as u32, false, true);
     add("lifeline".into(), "lifeline", "Extra lifeline".into(), num(&e["prices"]["lifeline"], 15.0) as u32, false, false);
     for (kind, label) in [
         ("song", "Extra song"),
@@ -290,7 +295,9 @@ pub fn shop(conn: &Connection) -> Result<Vec<ShopItem>> {
                 continue;
             }
             let owned = owned.iter().any(|o| o == id);
-            add(id.to_string(), category, name.to_string(), num(&u["price"], 0.0) as u32, owned, true);
+            // bonus chapters need story continuation, which isn't built yet
+            let on_sale = category != "bonus_chapter";
+            add(id.to_string(), category, name.to_string(), num(&u["price"], 0.0) as u32, owned, on_sale);
         }
     }
     Ok(items)
@@ -411,18 +418,32 @@ pub fn sell_all(tx: &Transaction, item_kind: Option<&str>) -> Result<u32> {
     Ok(earned)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum BuyResult {
     Bought,
     NotEnoughCoins,
     AlreadyOwned,
     /// not an unlockable, or not on sale yet
     NotForSale,
+    /// an owned voice or theme, now the one in use
+    Activated,
+    /// a loot box, bought and opened
+    Opened(BoxReward),
 }
 
 /// Buy a shop unlockable (voice, theme, phrase pack, bonus chapter token).
 /// Coins never go below 0. A pinned item is marked achieved.
 pub fn buy(tx: &Transaction, key: &str) -> Result<BuyResult> {
+    // a loot box is opened as soon as it's bought
+    if key == "lootBox" {
+        let price = num(&economy()["prices"]["lootBox"], 50.0) as u32;
+        if coins(tx)? < price {
+            return Ok(BuyResult::NotEnoughCoins);
+        }
+        tx.execute("UPDATE player SET coins = coins - ?1 WHERE id = 1", params![price])?;
+        let reward = open_box(tx, price)?;
+        return Ok(BuyResult::Opened(reward));
+    }
     let Some(item) = shop(tx)?.into_iter().find(|i| i.key == key) else {
         return Ok(BuyResult::NotForSale);
     };
@@ -430,6 +451,11 @@ pub fn buy(tx: &Transaction, key: &str) -> Result<BuyResult> {
         return Ok(BuyResult::NotForSale);
     }
     if item.owned {
+        // tapping an owned voice or theme puts it to use
+        if is_look(&item.category) {
+            set_active(tx, &item.category, key)?;
+            return Ok(BuyResult::Activated);
+        }
         return Ok(BuyResult::AlreadyOwned);
     }
     if coins(tx)? < item.price {
@@ -452,7 +478,538 @@ pub fn buy(tx: &Transaction, key: &str) -> Result<BuyResult> {
         "UPDATE wishlist SET achieved_at = ?1 WHERE item_key = ?2 AND achieved_at IS NULL",
         params![at, key],
     )?;
+    // what you buy works straight away
+    unlock(tx, &item.category, key)?;
     Ok(BuyResult::Bought)
+}
+
+// ---------- what you buy works straight away ----------
+
+/// The phrase packs' contents, built into the app. The "secret-" ones are
+/// never in the shop: only loot boxes give them.
+const PACKS: &[(&str, &str)] = &[
+    ("pack-restaurant", include_str!("./../../data/packs/restaurant.json")),
+    ("pack-travel", include_str!("./../../data/packs/travel.json")),
+    ("pack-job-interview", include_str!("./../../data/packs/job-interview.json")),
+    ("secret-nonna", include_str!("./../../data/packs/secret-nonna.json")),
+    ("secret-mercato", include_str!("./../../data/packs/secret-mercato.json")),
+    ("secret-dottore", include_str!("./../../data/packs/secret-dottore.json")),
+    ("secret-stadio", include_str!("./../../data/packs/secret-stadio.json")),
+    ("secret-bar", include_str!("./../../data/packs/secret-bar.json")),
+    ("secret-proverbi", include_str!("./../../data/packs/secret-proverbi.json")),
+    ("secret-modi", include_str!("./../../data/packs/secret-modi.json")),
+    ("secret-citta", include_str!("./../../data/packs/secret-citta.json")),
+];
+
+/// Put something just bought to use: a phrase pack's phrases join your words
+/// (Vault shelf, speaking practice), a voice or theme becomes the one in use.
+pub fn unlock(tx: &Transaction, category: &str, key: &str) -> Result<()> {
+    match category {
+        "phrase_pack" => add_pack(tx, key).map(|_| ()),
+        c if is_look(c) => set_active(tx, category, key),
+        _ => Ok(()),
+    }
+}
+
+/// Every phrase pack you own, added if it isn't yet (packs bought before this
+/// worked, or a pack that grew). Safe to run at every launch.
+pub fn apply_owned_packs(tx: &Transaction) -> Result<u32> {
+    let owned: Vec<String> = tx
+        .prepare("SELECT unlockable_id FROM unlockables_owned WHERE unlockable_id LIKE 'pack-%' OR unlockable_id LIKE 'secret-%'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_>>()?;
+    let mut added = 0;
+    for pack in owned {
+        added += add_pack(tx, &pack)?;
+    }
+    Ok(added)
+}
+
+/// Add a phrase pack: each phrase becomes a term you're learning (shown on
+/// the pack's own Vault shelf and used in speaking practice), and each word
+/// in it is linked, added as a new word if the app didn't know it.
+/// Returns how many phrases were new.
+pub fn add_pack(tx: &Transaction, pack_id: &str) -> Result<u32> {
+    let Some((_, json)) = PACKS.iter().find(|(id, _)| *id == pack_id) else { return Ok(0) };
+    let pack: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+    let name = pack["name"].as_str().unwrap_or(pack_id).to_string();
+    let at = now(tx)?;
+
+    // the pack's shelf: one tier, open now, first in the Vault
+    let theme_id = format!("theme-{pack_id}");
+    let shelf_id = format!("shelf-{pack_id}-t1");
+    tx.execute(
+        "INSERT OR IGNORE INTO shelf_themes (id, name, kind, sort_order, created_at) VALUES (?1, ?2, 'source', -1, ?3)",
+        params![theme_id, name, at],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO shelves (id, theme_id, tier, unlocked_at, created_at) VALUES (?1, ?2, 1, ?3, ?3)",
+        params![shelf_id, theme_id, at],
+    )?;
+
+    let mut added = 0;
+    let mut new_words = 0u32;
+    for phrase in pack["phrases"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let Some(text) = phrase["text"].as_str() else { continue };
+        let level = phrase["level"].as_str();
+        let tokens = crate::library::tokenize(text);
+        let normalized: String = tokens
+            .iter()
+            .map(|t| t.word.chars().map(plain_letter).collect::<String>())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // the same phrase may already be in the word list
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT id FROM terms WHERE (type IN ('phrase', 'idiom') AND (normalized = ?1 OR lower(text) = lower(?2)))
+                    OR (normalized = ?1 AND part_of_speech = 'phrase') LIMIT 1",
+                params![normalized, text],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                let base = format!("phr-{}", crate::library::slug(text));
+                let mut id = base.clone();
+                let mut n = 2;
+                while tx.query_row("SELECT 1 FROM terms WHERE id = ?1", params![id], |_| Ok(())).optional()?.is_some() {
+                    id = format!("{base}-{n}");
+                    n += 1;
+                }
+                // OR IGNORE: never let a clash with a word-list phrase stop the purchase
+                added += tx.execute(
+                    "INSERT OR IGNORE INTO terms (id, type, text, normalized, part_of_speech, level, level_source, created_at)
+                     VALUES (?1, 'phrase', ?2, ?3, 'phrase', ?4, 'manual', ?5)",
+                    params![id, text, normalized, level, at],
+                )? as u32;
+                tx.query_row(
+                    "SELECT id FROM terms WHERE id = ?1 OR (normalized = ?2 AND part_of_speech = 'phrase') ORDER BY id = ?1 DESC LIMIT 1",
+                    params![id, normalized],
+                    |r| r.get(0),
+                )?
+            }
+        };
+        // bought means unlocked: it starts on your Learning tab
+        tx.execute(
+            "INSERT INTO term_progress (term_id, status, understanding_points, updated_at) VALUES (?1, 'locked', 0.5, ?2)
+             ON CONFLICT(term_id) DO UPDATE SET understanding_points = MAX(understanding_points, 0.5)",
+            params![id, at],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO term_sources (term_id, source_type, source_id, added_at) VALUES (?1, 'phrase_pack', ?2, ?3)",
+            params![id, pack_id, at],
+        )?;
+        tx.execute("INSERT OR IGNORE INTO shelf_terms (shelf_id, term_id) VALUES (?1, ?2)", params![shelf_id, id])?;
+        // its words, in order (only the first time)
+        let has_parts: i64 =
+            tx.query_row("SELECT COUNT(*) FROM term_components WHERE phrase_term_id = ?1", params![id], |r| r.get(0))?;
+        if has_parts == 0 {
+            for (pos, token) in tokens.iter().enumerate() {
+                let word_id = word_term(tx, &token.word, &at, &mut new_words)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO term_components (phrase_term_id, position, word_term_id) VALUES (?1, ?2, ?3)",
+                    params![id, pos as i64, word_id],
+                )?;
+            }
+        }
+    }
+    Ok(added)
+}
+
+// ---------- loot boxes ----------
+
+/// What a loot box gave you.
+#[derive(Clone, PartialEq, Debug)]
+pub enum BoxReward {
+    /// the box's price times `multiplier`
+    Coins { amount: u32, multiplier: u32 },
+    /// a secret phrase pack (Italian name), now on its own Vault shelf
+    Pack { id: String, name: String },
+    /// a shop voice, theme or phrase pack you didn't own (Italian name)
+    Unlock { key: String, name: String, category: String },
+}
+
+fn rarity_seed() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0x9e37_79b9_7f4a_7c15);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1);
+    time ^ COUNTER.fetch_add(0x632b_e59b_d9b4_e019, Ordering::Relaxed)
+}
+
+/// Pick an index by weight, from a 0..1 number.
+fn pick_weighted(weights: &[u32], roll: f64) -> Option<usize> {
+    let total: u32 = weights.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    let mut at = roll * total as f64;
+    for (i, w) in weights.iter().enumerate() {
+        if at < *w as f64 {
+            return Some(i);
+        }
+        at -= *w as f64;
+    }
+    weights.iter().rposition(|w| *w > 0)
+}
+
+fn pack_name(pack_id: &str) -> String {
+    PACKS
+        .iter()
+        .find(|(id, _)| *id == pack_id)
+        .and_then(|(_, json)| serde_json::from_str::<Value>(json).ok())
+        .and_then(|v| v["name"].as_str().map(str::to_string))
+        .unwrap_or_else(|| pack_id.to_string())
+}
+
+fn level_rank(level: &str) -> u8 {
+    match level { "A1" => 1, "A2" => 2, "B1" => 3, "B2" => 4, "C1" => 5, "C2" => 6, _ => 1 }
+}
+
+/// Secret packs you don't own yet; the ones near your level first.
+fn secret_packs_left(conn: &Connection) -> Result<Vec<String>> {
+    let owned: HashSet<String> = conn
+        .prepare("SELECT unlockable_id FROM unlockables_owned")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_>>()?;
+    let mine: String = conn
+        .query_row(
+            "SELECT COALESCE(MAX(t.level), 'A1') FROM terms t JOIN term_progress p ON p.term_id = t.id
+             WHERE p.status IN ('familiar', 'mastered') AND t.level IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_else(|_| "A1".into());
+    let mine = level_rank(&mine);
+    let left: Vec<(&str, u8)> = PACKS
+        .iter()
+        .filter(|(id, _)| id.starts_with("secret-") && !owned.contains(*id))
+        .map(|(id, json)| {
+            // the pack's easiest phrase level
+            let easiest = serde_json::from_str::<Value>(json)
+                .ok()
+                .and_then(|v| v["phrases"].as_array().map(|a| a.iter().filter_map(|p| p["level"].as_str()).map(level_rank).min().unwrap_or(1)))
+                .unwrap_or(1);
+            (*id, easiest)
+        })
+        .collect();
+    let near: Vec<String> = left.iter().filter(|(_, l)| *l <= mine + 1).map(|(id, _)| id.to_string()).collect();
+    Ok(if near.is_empty() { left.iter().map(|(id, _)| id.to_string()).collect() } else { near })
+}
+
+/// Shop voices, themes and phrase packs you don't own yet: (key, category, Italian name).
+fn surprises_left(conn: &Connection) -> Result<Vec<(String, String, String)>> {
+    Ok(shop(conn)?
+        .into_iter()
+        .filter(|i| !i.owned && i.on_sale && (is_look(&i.category) || i.category == "phrase_pack"))
+        .map(|i| (i.key, i.category, i.name))
+        .collect())
+}
+
+/// The odds the Market shows, in percent: (coins, secret pack, surprise).
+/// An outcome with nothing left to give drops out (a box never repeats).
+pub fn box_odds(conn: &Connection) -> Result<(u32, u32, u32)> {
+    let outcomes = &economy()["lootBox"]["outcomes"];
+    let weight = |kind: &str, fallback: f64| -> u32 {
+        outcomes
+            .as_array()
+            .and_then(|a| a.iter().find(|o| o["type"].as_str() == Some(kind)))
+            .map(|o| num(&o["weight"], fallback) as u32)
+            .unwrap_or(fallback as u32)
+    };
+    let coins = weight("coins", 45.0);
+    let pack = if secret_packs_left(conn)?.is_empty() { 0 } else { weight("secret_pack", 35.0) };
+    let surprise = if surprises_left(conn)?.is_empty() { 0 } else { weight("surprise", 20.0) };
+    let total = (coins + pack + surprise).max(1);
+    let pct = |w: u32| (w * 100 + total / 2) / total;
+    Ok((pct(coins), pct(pack), 100u32.saturating_sub(pct(coins) + pct(pack)).min(if surprise == 0 { 0 } else { 100 })))
+}
+
+/// Open a box. `paid` is what it cost (0 for an earned box, which is taken
+/// from the boxes waiting). Never gives something you already own.
+pub fn open_box(tx: &Transaction, paid: u32) -> Result<BoxReward> {
+    let at = now(tx)?;
+    let price = num(&economy()["prices"]["lootBox"], 50.0) as u32;
+    tx.execute(
+        "INSERT INTO ledger (at, action, quantity, coins_delta, ref_type, ref_id) VALUES (?1, 'lootbox_open', 1, ?2, 'lootbox', ?3)",
+        params![at, -(paid as i64), if paid > 0 { "bought" } else { "earned" }],
+    )?;
+
+    let mut seed = rarity_seed();
+    let mut roll = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let packs = secret_packs_left(tx)?;
+    let surprises = surprises_left(tx)?;
+    let outcomes = &economy()["lootBox"]["outcomes"];
+    let find = |kind: &str| outcomes.as_array().and_then(|a| a.iter().find(|o| o["type"].as_str() == Some(kind)).cloned());
+    let w = |kind: &str, fallback: f64| find(kind).map(|o| num(&o["weight"], fallback) as u32).unwrap_or(fallback as u32);
+    let weights = [
+        w("coins", 45.0),
+        if packs.is_empty() { 0 } else { w("secret_pack", 35.0) },
+        if surprises.is_empty() { 0 } else { w("surprise", 20.0) },
+    ];
+
+    let reward = match pick_weighted(&weights, roll()) {
+        Some(1) => {
+            let id = packs[((roll() * packs.len() as f64) as usize).min(packs.len() - 1)].clone();
+            tx.execute(
+                "INSERT OR IGNORE INTO unlockables_owned (unlockable_id, acquired_at, via) VALUES (?1, ?2, 'lootbox')",
+                params![id, at],
+            )?;
+            add_pack(tx, &id)?;
+            BoxReward::Pack { name: pack_name(&id), id }
+        }
+        Some(2) => {
+            let (key, category, name) = surprises[((roll() * surprises.len() as f64) as usize).min(surprises.len() - 1)].clone();
+            tx.execute(
+                "INSERT OR IGNORE INTO unlockables_owned (unlockable_id, acquired_at, via) VALUES (?1, ?2, 'lootbox')",
+                params![key, at],
+            )?;
+            // a pack works at once; a voice or theme waits for you to tap Use
+            if category == "phrase_pack" {
+                add_pack(tx, &key)?;
+            }
+            BoxReward::Unlock { key, name, category }
+        }
+        _ => {
+            let table: Vec<(u32, u32)> = find("coins")
+                .and_then(|o| o["multipliers"].as_array().map(|a| a.iter().map(|m| (num(&m["x"], 1.0) as u32, num(&m["weight"], 1.0) as u32)).collect()))
+                .unwrap_or_else(|| vec![(1, 40), (2, 35), (4, 20), (10, 5)]);
+            let weights: Vec<u32> = table.iter().map(|(_, w)| *w).collect();
+            let multiplier = pick_weighted(&weights, roll()).map(|i| table[i].0).unwrap_or(1);
+            let amount = price * multiplier;
+            tx.execute("UPDATE player SET coins = coins + ?1 WHERE id = 1", params![amount])?;
+            BoxReward::Coins { amount, multiplier }
+        }
+    };
+    let (coins_delta, ref_id) = match &reward {
+        BoxReward::Coins { amount, .. } => (*amount as i64, format!("coins:{amount}")),
+        BoxReward::Pack { id, .. } => (0, id.clone()),
+        BoxReward::Unlock { key, .. } => (0, key.clone()),
+    };
+    tx.execute(
+        "INSERT INTO ledger (at, action, quantity, coins_delta, ref_type, ref_id) VALUES (?1, 'lootbox_reward', 1, ?2, 'lootbox', ?3)",
+        params![at, coins_delta, ref_id],
+    )?;
+    Ok(reward)
+}
+
+/// Earned boxes waiting to be opened.
+pub fn boxes_waiting(conn: &Connection) -> u32 {
+    conn.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'loot_boxes'", [], |r| r.get::<_, i64>(0))
+        .map(|n| n.max(0) as u32)
+        .unwrap_or(0)
+}
+
+/// Give (or, with a negative `n`, take) earned boxes.
+pub fn add_boxes(tx: &Transaction, n: i64) -> Result<()> {
+    let have = boxes_waiting(tx) as i64;
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES ('loot_boxes', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![(have + n).max(0).to_string()],
+    )?;
+    Ok(())
+}
+
+/// Open one earned box, if there is one.
+pub fn open_earned_box(tx: &Transaction) -> Result<Option<BoxReward>> {
+    if boxes_waiting(tx) == 0 {
+        return Ok(None);
+    }
+    add_boxes(tx, -1)?;
+    open_box(tx, 0).map(Some)
+}
+
+/// A practice round ended. Every few rounds (lootBox.everyRounds) earns a
+/// box. Returns true if this round earned one.
+pub fn finish_round(tx: &Transaction) -> Result<bool> {
+    let done: i64 = tx
+        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'rounds_done'", [], |r| r.get(0))
+        .unwrap_or(0)
+        + 1;
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES ('rounds_done', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![done.to_string()],
+    )?;
+    let every = num(&economy()["lootBox"]["everyRounds"], 3.0).max(1.0) as i64;
+    if done % every == 0 {
+        add_boxes(tx, 1)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Rounds to go until the next earned box.
+pub fn rounds_to_next_box(conn: &Connection) -> u32 {
+    let done: i64 = conn
+        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'rounds_done'", [], |r| r.get(0))
+        .unwrap_or(0);
+    let every = num(&economy()["lootBox"]["everyRounds"], 3.0).max(1.0) as i64;
+    (every - done % every) as u32
+}
+
+/// The secret packs, for the Market's collection: (Italian name, found).
+/// Names of packs not found yet stay hidden on screen.
+pub fn secret_collection(conn: &Connection) -> Result<Vec<(String, bool)>> {
+    let owned: HashSet<String> = conn
+        .prepare("SELECT unlockable_id FROM unlockables_owned")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_>>()?;
+    Ok(PACKS
+        .iter()
+        .filter(|(id, _)| id.starts_with("secret-"))
+        .map(|(id, _)| (pack_name(id), owned.contains(*id)))
+        .collect())
+}
+
+/// The term for a word in a pack phrase: the one the app has (a helper word
+/// first, then the most common), or a new word you're learning.
+fn word_term(tx: &Transaction, word: &str, at: &str, new_words: &mut u32) -> Result<String> {
+    let found: Option<String> = tx
+        .query_row(
+            "SELECT id FROM terms WHERE normalized = ?1
+             ORDER BY type = 'helper' DESC, COALESCE(frequency_rank, 999999) LIMIT 1",
+            params![word],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let base = format!("word-{}", crate::library::slug(word));
+    let mut id = base.clone();
+    let mut n = 2;
+    while tx.query_row("SELECT 1 FROM terms WHERE id = ?1", params![id], |_| Ok(())).optional()?.is_some() {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    tx.execute(
+        "INSERT INTO terms (id, type, text, normalized, part_of_speech, level_source, created_at)
+         VALUES (?1, 'word', ?2, ?2, 'unclassified', 'estimated', ?3)",
+        params![id, word, at],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO term_progress (term_id, status, updated_at) VALUES (?1, 'locked', ?2)",
+        params![id, at],
+    )?;
+    *new_words += 1;
+    Ok(id)
+}
+
+/// Accented letters to plain ones, for phrase look-ups ("è" → "e").
+fn plain_letter(c: char) -> char {
+    match c {
+        'à' | 'á' => 'a',
+        'è' | 'é' => 'e',
+        'ì' | 'í' => 'i',
+        'ò' | 'ó' => 'o',
+        'ù' | 'ú' => 'u',
+        other => other,
+    }
+}
+
+/// Things you pick one of to change how the app looks or sounds.
+pub const LOOKS: [&str; 4] = ["theme", "aura", "shelf_style", "voice"];
+
+/// Is this a category you pick one of (theme, aura, shelf style, voice)?
+pub fn is_look(category: &str) -> bool {
+    LOOKS.contains(&category)
+}
+
+fn default_look(category: &str) -> &'static str {
+    match category {
+        "theme" => "theme-default",
+        "aura" => "aura-default",
+        "shelf_style" => "shelf-default",
+        _ => "voice-default",
+    }
+}
+
+/// The look in use for a category ('theme', 'aura', 'shelf_style', 'voice');
+/// the free default if none was chosen.
+pub fn active(conn: &Connection, category: &str) -> String {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", params![format!("active_{category}")], |r| r.get(0))
+        .unwrap_or_else(|_| default_look(category).to_string())
+}
+
+/// One look for Settings: free defaults and the ones you own.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Look {
+    pub category: String,
+    pub key: String,
+    /// Italian name
+    pub name: String,
+    pub active: bool,
+}
+
+/// Every look you can switch to right now (free defaults and owned ones), in shop order.
+pub fn owned_looks(conn: &Connection) -> Result<Vec<Look>> {
+    let owned: HashSet<String> = conn
+        .prepare("SELECT unlockable_id FROM unlockables_owned")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_>>()?;
+    let in_use: Vec<String> = LOOKS.iter().map(|c| active(conn, c)).collect();
+    let mut looks = Vec::new();
+    for u in economy()["unlockables"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let (Some(key), Some(category), Some(name)) = (u["id"].as_str(), u["category"].as_str(), u["name"].as_str()) else {
+            continue;
+        };
+        let free = u["owned_by_default"].as_bool() == Some(true) || num(&u["price"], 1.0) == 0.0;
+        if is_look(category) && (free || owned.contains(key)) {
+            looks.push(Look {
+                category: category.to_string(),
+                key: key.to_string(),
+                name: name.to_string(),
+                active: in_use.iter().any(|k| k == key),
+            });
+        }
+    }
+    Ok(looks)
+}
+
+/// Days in a row you've practised, counting today or yesterday as the latest.
+/// Feeds the aura: it only ever glows, a missed day just lets it rest.
+pub fn practice_streak(conn: &Connection) -> u32 {
+    let days: Vec<i64> = conn
+        .prepare(
+            "SELECT DISTINCT CAST(julianday(date(at, 'localtime')) AS INTEGER) FROM practice_events
+             ORDER BY 1 DESC LIMIT 400",
+        )
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    let today: i64 = conn
+        .query_row("SELECT CAST(julianday(date('now', 'localtime')) AS INTEGER)", [], |r| r.get(0))
+        .unwrap_or(0);
+    let mut expect = match days.first() {
+        Some(d) if *d == today || *d == today - 1 => *d,
+        _ => return 0,
+    };
+    let mut streak = 0;
+    for d in days {
+        if d == expect {
+            streak += 1;
+            expect -= 1;
+        } else {
+            break;
+        }
+    }
+    streak
+}
+
+/// Make an owned voice or theme the one in use.
+pub fn set_active(tx: &Transaction, category: &str, key: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![format!("active_{category}"), key],
+    )?;
+    Ok(())
 }
 
 /// Pin or unpin a shop item. Returns false if the wishlist is full (maxPinned).
@@ -535,5 +1092,29 @@ mod tests {
         let bag = vec![stack("la chiave", 1, 10, false)];
         assert!(sell_plan(&bag, 50).is_empty());
         assert!(sell_plan(&bag, 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod loot_tests {
+    use super::*;
+
+    #[test]
+    fn weights_pick_fairly_and_skip_empty_outcomes() {
+        assert_eq!(pick_weighted(&[45, 0, 20], 0.0), Some(0));
+        assert_eq!(pick_weighted(&[45, 0, 20], 0.99), Some(2));
+        // the empty middle outcome is never picked
+        for i in 0..100 {
+            assert_ne!(pick_weighted(&[45, 0, 20], i as f64 / 100.0), Some(1));
+        }
+        assert_eq!(pick_weighted(&[0, 0, 0], 0.5), None);
+    }
+
+    #[test]
+    fn every_pack_is_built_in_and_secret_ones_are_marked() {
+        assert_eq!(PACKS.iter().filter(|(id, _)| id.starts_with("secret-")).count(), 8);
+        for (id, json) in PACKS {
+            assert!(!json.trim().is_empty(), "{id}");
+        }
     }
 }

@@ -72,18 +72,148 @@ pub struct ToneClasses {
 
 // ---------- theme ----------
 
+/// The colour theme bought in the Market (Notte is free and the default).
+/// It changes the page, card and line colours; tones stay the same.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Palette {
+    #[default]
+    Notte,
+    Amalfi,
+    Terracotta,
+    Venezia,
+    Toscana,
+    Sicilia,
+    Lavanda,
+}
+
+impl Palette {
+    /// From the Market's unlockable id ("theme-amalfi").
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "theme-amalfi" => Palette::Amalfi,
+            "theme-terracotta" => Palette::Terracotta,
+            "theme-venezia" => Palette::Venezia,
+            "theme-toscana" => Palette::Toscana,
+            "theme-sicilia" => Palette::Sicilia,
+            "theme-lavanda" => Palette::Lavanda,
+            _ => Palette::Notte,
+        }
+    }
+}
+
+/// The aura bought in the Market: a glow round the screen that grows while
+/// you practise days in a row (gentle from 3 days, brighter at 7, strongest
+/// at 14). A missed day just lets it rest. Nessuna (none) is the default.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Aura {
+    #[default]
+    Nessuna,
+    Azzurra,
+    Oro,
+    Viola,
+}
+
+impl Aura {
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "aura-azzurra" => Aura::Azzurra,
+            "aura-oro" => Aura::Oro,
+            "aura-viola" => Aura::Viola,
+            _ => Aura::Nessuna,
+        }
+    }
+}
+
+/// How bright the aura is for a streak: 0 off, 1 gentle, 2 brighter, 3 strongest.
+pub fn aura_level(streak: u32) -> u8 {
+    match streak {
+        0..=2 => 0,
+        3..=6 => 1,
+        7..=13 => 2,
+        _ => 3,
+    }
+}
+
+/// The Vault shelf style bought in the Market: a frame round each shelf tile.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum ShelfStyle {
+    #[default]
+    Classico,
+    Legno,
+    Marmo,
+    Veneziana,
+}
+
+impl ShelfStyle {
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "shelf-legno" => ShelfStyle::Legno,
+            "shelf-marmo" => ShelfStyle::Marmo,
+            "shelf-veneziana" => ShelfStyle::Veneziana,
+            _ => ShelfStyle::Classico,
+        }
+    }
+}
+
+/// Everything bought that changes how the app looks, plus the streak the aura reads.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Looks {
+    pub palette: Palette,
+    pub aura: Aura,
+    pub aura_level: u8,
+    pub shelf: ShelfStyle,
+}
+
+fn looks_in_use() -> Looks {
+    crate::store::read(|c| {
+        use crate::screens::market::data as market;
+        Ok(Looks {
+            palette: Palette::from_key(&market::active(c, "theme")),
+            aura: Aura::from_key(&market::active(c, "aura")),
+            aura_level: aura_level(market::practice_streak(c)),
+            shelf: ShelfStyle::from_key(&market::active(c, "shelf_style")),
+        })
+    })
+    .unwrap_or_default()
+}
+
+/// The looks in use, shared by every component (read from the database once).
+pub static LOOKS: GlobalSignal<Looks> = Signal::global(looks_in_use);
+
+/// Read the looks again: after choosing one in the Market or Settings, and
+/// after practice (the streak may have grown).
+pub fn refresh_palette() {
+    let next = looks_in_use();
+    if *LOOKS.peek() != next {
+        *LOOKS.write() = next;
+    }
+}
+
 /// What the current settings look like to a component.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Theme {
     pub dark: bool,
     pub lang: Language,
+    pub palette: Palette,
+    pub aura: Aura,
+    pub aura_level: u8,
+    pub shelf: ShelfStyle,
 }
 
-/// Call at the top of any component. Re-renders it when settings change.
+/// Call at the top of any component. Re-renders it when settings or the
+/// theme in use change.
 pub fn use_theme() -> Theme {
     let settings = use_settings();
     let s = settings.read();
-    Theme { dark: s.dark_mode, lang: s.language }
+    let looks = LOOKS();
+    Theme {
+        dark: s.dark_mode,
+        lang: s.language,
+        palette: looks.palette,
+        aura: looks.aura,
+        aura_level: looks.aura_level,
+        shelf: looks.shelf,
+    }
 }
 
 impl Theme {
@@ -94,17 +224,103 @@ impl Theme {
     }
 
     // Base colours. The greys match the nav and settings drawer you already have.
-    pub fn bg(&self) -> &'static str {
-        if self.dark { "bg-gray-900" } else { "bg-white" }
+    /// The page background, with the aura's glow when you're on a streak.
+    pub fn bg(&self) -> String {
+        let colour = match (self.palette, self.dark) {
+            (Palette::Notte, true) => "bg-gray-900",
+            (Palette::Notte, false) => "bg-white",
+            (Palette::Amalfi, true) => "bg-slate-900",
+            (Palette::Amalfi, false) => "bg-sky-50",
+            (Palette::Terracotta, true) => "bg-stone-900",
+            (Palette::Terracotta, false) => "bg-orange-50",
+            (Palette::Venezia, true) => "bg-teal-950",
+            (Palette::Venezia, false) => "bg-teal-50",
+            (Palette::Toscana, true) => "bg-green-950",
+            (Palette::Toscana, false) => "bg-lime-50",
+            (Palette::Sicilia, true) => "bg-amber-950",
+            (Palette::Sicilia, false) => "bg-yellow-50",
+            (Palette::Lavanda, true) => "bg-violet-950",
+            (Palette::Lavanda, false) => "bg-violet-50",
+        };
+        format!("{colour} {}", self.aura_glow())
+    }
+    /// The aura's glow round the screen: none, or brighter with the streak.
+    pub fn aura_glow(&self) -> &'static str {
+        match (self.aura, self.aura_level) {
+            (Aura::Nessuna, _) | (_, 0) => "",
+            (Aura::Azzurra, 1) => "transition-shadow duration-1000 shadow-[inset_0_0_60px_rgba(56,189,248,0.25)]",
+            (Aura::Azzurra, 2) => "transition-shadow duration-1000 shadow-[inset_0_0_90px_rgba(56,189,248,0.4)]",
+            (Aura::Azzurra, _) => "transition-shadow duration-1000 shadow-[inset_0_0_130px_rgba(56,189,248,0.55)]",
+            (Aura::Oro, 1) => "transition-shadow duration-1000 shadow-[inset_0_0_60px_rgba(251,191,36,0.25)]",
+            (Aura::Oro, 2) => "transition-shadow duration-1000 shadow-[inset_0_0_90px_rgba(251,191,36,0.4)]",
+            (Aura::Oro, _) => "transition-shadow duration-1000 shadow-[inset_0_0_130px_rgba(251,191,36,0.55)]",
+            (Aura::Viola, 1) => "transition-shadow duration-1000 shadow-[inset_0_0_60px_rgba(168,85,247,0.25)]",
+            (Aura::Viola, 2) => "transition-shadow duration-1000 shadow-[inset_0_0_90px_rgba(168,85,247,0.4)]",
+            (Aura::Viola, _) => "transition-shadow duration-1000 shadow-[inset_0_0_130px_rgba(168,85,247,0.55)]",
+        }
+    }
+    /// The frame round each Vault shelf tile, from the shelf style in use.
+    pub fn shelf_frame(&self) -> &'static str {
+        match self.shelf {
+            ShelfStyle::Classico => "",
+            ShelfStyle::Legno => "rounded-3xl p-1.5 bg-gradient-to-b from-amber-600 via-amber-800 to-amber-950 shadow-md",
+            ShelfStyle::Marmo => "rounded-3xl p-1.5 bg-gradient-to-br from-stone-100 via-gray-300 to-stone-200 shadow-md",
+            ShelfStyle::Veneziana => "rounded-3xl p-1.5 bg-gradient-to-br from-yellow-400 via-red-800 to-yellow-600 shadow-lg",
+        }
     }
     pub fn surface(&self) -> &'static str {
-        if self.dark { "bg-gray-800" } else { "bg-gray-50" }
+        match (self.palette, self.dark) {
+            (Palette::Notte, true) => "bg-gray-800",
+            (Palette::Notte, false) => "bg-gray-50",
+            (Palette::Amalfi, true) => "bg-slate-800",
+            (Palette::Amalfi, false) => "bg-white",
+            (Palette::Terracotta, true) => "bg-stone-800",
+            (Palette::Terracotta, false) => "bg-white",
+            (Palette::Venezia, true) => "bg-teal-900",
+            (Palette::Venezia, false) => "bg-white",
+            (Palette::Toscana, true) => "bg-green-900",
+            (Palette::Toscana, false) => "bg-white",
+            (Palette::Sicilia, true) => "bg-amber-900",
+            (Palette::Sicilia, false) => "bg-white",
+            (Palette::Lavanda, true) => "bg-violet-900",
+            (Palette::Lavanda, false) => "bg-white",
+        }
     }
     pub fn deep(&self) -> &'static str {
-        if self.dark { "bg-gray-950" } else { "bg-gray-100" }
+        match (self.palette, self.dark) {
+            (Palette::Notte, true) => "bg-gray-950",
+            (Palette::Notte, false) => "bg-gray-100",
+            (Palette::Amalfi, true) => "bg-slate-950",
+            (Palette::Amalfi, false) => "bg-sky-100",
+            (Palette::Terracotta, true) => "bg-stone-950",
+            (Palette::Terracotta, false) => "bg-orange-100",
+            (Palette::Venezia, true) => "bg-slate-950",
+            (Palette::Venezia, false) => "bg-teal-100",
+            (Palette::Toscana, true) => "bg-stone-950",
+            (Palette::Toscana, false) => "bg-lime-100",
+            (Palette::Sicilia, true) => "bg-stone-950",
+            (Palette::Sicilia, false) => "bg-yellow-100",
+            (Palette::Lavanda, true) => "bg-slate-950",
+            (Palette::Lavanda, false) => "bg-violet-100",
+        }
     }
     pub fn line(&self) -> &'static str {
-        if self.dark { "border-gray-700" } else { "border-gray-200" }
+        match (self.palette, self.dark) {
+            (Palette::Notte, true) => "border-gray-700",
+            (Palette::Notte, false) => "border-gray-200",
+            (Palette::Amalfi, true) => "border-slate-700",
+            (Palette::Amalfi, false) => "border-sky-200",
+            (Palette::Terracotta, true) => "border-stone-700",
+            (Palette::Terracotta, false) => "border-orange-200",
+            (Palette::Venezia, true) => "border-teal-800",
+            (Palette::Venezia, false) => "border-teal-200",
+            (Palette::Toscana, true) => "border-green-800",
+            (Palette::Toscana, false) => "border-lime-200",
+            (Palette::Sicilia, true) => "border-amber-800",
+            (Palette::Sicilia, false) => "border-yellow-200",
+            (Palette::Lavanda, true) => "border-violet-800",
+            (Palette::Lavanda, false) => "border-violet-200",
+        }
     }
     pub fn text(&self) -> &'static str {
         if self.dark { "text-white" } else { "text-gray-900" }
