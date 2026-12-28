@@ -4,16 +4,17 @@
 //! Books live in the app folder; the list comes from SQLite (see library.rs).
 
 use dioxus::prelude::*;
-use icons::{BookOpen, ChevronLeft, ChevronRight, Download, Lock, Trash2, WandSparkles, X};
+use icons::{BookOpen, ChevronLeft, ChevronRight, Coins, Download, Lock, Mic, Square, Trash2, Volume2, WandSparkles, X};
 
 use super::BookItem;
 use crate::app_data::use_app_data;
 use crate::components::*;
 use crate::library::{self, ImportError};
-use crate::models::{loaded_model, model_dir, use_model, use_story_writer, ModelStatus, StoryJob, StoryRequest};
+use crate::models::{loaded_model, use_model, use_story_writer, ModelStatus, StoryJob, StoryRequest};
 use crate::state::{use_settings, ModelKind};
 use crate::stories::{self, GenreStatus, Length, StoryOptions};
-use crate::{downloads, state, store};
+use crate::read_aloud::ReadAloud; // reading a chapter aloud (src/read_aloud.rs)
+use crate::{downloads, speech, state, store};
 
 /// Put a number into a translated line such as "{n}%".
 fn fill(template: &str, n: u32) -> String {
@@ -145,6 +146,11 @@ pub fn BookPage() -> Element {
             p { class: format!("text-sm {}", theme.muted()), {theme.t("Writing your story… You can keep using the app.")} }
         },
         StoryJob::Done(id) => {
+            // what it added to the Vault
+            let news_line = store::read(|c| Ok(crate::vault_news::story_news(c, &id)))
+                .flatten()
+                .map(|n| crate::vault_news::news_line(&theme, &n))
+                .unwrap_or_default();
             let read_writer = writer.clone();
             let close_writer = writer.clone();
             rsx! {
@@ -153,6 +159,7 @@ pub fn BookPage() -> Element {
                     variant: CardVariant::Tinted,
                     size: Size::Sm,
                     title: theme.t("Your new story is ready").to_string(),
+                    subtitle: news_line,
                     on_dismiss: move |_| close_writer.clear(),
                     Button {
                         label: theme.t("Read it"),
@@ -403,14 +410,21 @@ fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) ->
         ModelStatus::Failed(ModelKind::Stories, e) if e.contains("isn't built in") => {
             Some(theme.t("The story writer isn't in this version of the app yet.").to_string())
         }
-        ModelStatus::Failed(ModelKind::Stories, e) => {
-            let folder = model_dir(&settings.read().models.stories.model_id)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            Some(format!("{}\n{e}\n{folder}/model.gguf", theme.t("The story writer couldn't start. Put the model file here:")))
-        }
-        _ => Some(theme.t("The story writer is turned off in Settings.").to_string()),
+        // not downloaded or turned off: the "Get the story writer" button says it
+        _ => None,
     };
+    // already on its way (the first-launch setup or Settings): show progress, not "Get it"
+    let dl_state = crate::downloads::use_download()();
+    let downloading = match &dl_state {
+        crate::downloads::DownloadState::Running { kind: ModelKind::Stories, done, total, .. } => {
+            Some(format!("{} {}", theme.t("Downloading the story writer…"), crate::downloads::progress_label(*done, *total)))
+        }
+        _ => None,
+    };
+    let needs_writer = downloading.is_none()
+        && !matches!(status(), ModelStatus::Failed(ModelKind::Stories, ref e) if e.contains("isn't built in"))
+        && (matches!(status(), ModelStatus::Failed(ModelKind::Stories, _))
+            || downloads::needs_download(ModelKind::Stories, &settings.read().models.stories));
 
     let options = move || StoryOptions {
         new_words: new_words(),
@@ -518,6 +532,20 @@ fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) ->
             if let Some(line) = status_line {
                 p { class: format!("text-xs whitespace-pre-wrap break-all {}", theme.muted()), "{line}" }
             }
+            if let Some(line) = downloading {
+                p { class: format!("text-xs {}", theme.muted()), "{line}" }
+            }
+            if needs_writer {
+                Card {
+                    tone: Tone::Green,
+                    icon: rsx! { WandSparkles { class: "size-5" } },
+                    kicker: theme.t("One quick step"),
+                    title: theme.t("Get the story writer"),
+                    subtitle: theme.t("Writing stories needs a free download. It runs on your phone, so it works offline. You only do this once."),
+                    action_label: theme.t("Get it"),
+                    on_action: move |_| crate::downloads::open_settings_at(ModelKind::Stories),
+                }
+            }
             if let Some(line) = error_line {
                 p { class: format!("text-sm {}", theme.tone(Tone::Coral).fg), "{line}" }
             }
@@ -581,6 +609,10 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
     let id = book_id.clone();
     let mut chapter = use_signal(move || store::write(|tx| library::open_book(tx, &id)).unwrap_or(1));
     let mut confirm_delete = use_signal(|| false);
+    // listening to the chapter, reading it aloud, and coins earned while reading
+    let mut listening = use_signal(|| false);
+    let mut aloud = use_signal(|| false);
+    let mut earned = use_signal(|| 0u32);
 
     let title = data
         .books
@@ -602,6 +634,7 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
         _ => None,
     };
 
+    let chapter_body = body.clone().unwrap_or_default();
     let paragraphs: Vec<String> = body
         .unwrap_or_default()
         .split("\n\n")
@@ -625,6 +658,38 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
     let delete_label = if confirm_delete() { theme.t("Tap again to delete") } else { theme.t("Delete book") };
     let delete_tone = if confirm_delete() { Tone::Coral } else { Tone::Neutral };
 
+    // Listen: the narrator reads the chapter. No coins for this or for
+    // finishing a chapter: coins come from reading it aloud (ReadAloud)
+    let listen_text = paragraphs.join("\n");
+    let listen = move |_: MouseEvent| {
+        if listening() {
+            speech::stop();
+            listening.set(false);
+        } else {
+            speech::say(&listen_text);
+            listening.set(true);
+        }
+    };
+    let listen_label = if listening() { theme.t("Stop") } else { theme.t("Listen") };
+    let listen_icon = if listening() { rsx! { Square { class: "size-4" } } } else { rsx! { Volume2 { class: "size-4" } } };
+    let aloud_chapter = current_id.clone();
+    let aloud_text = chapter_body.clone();
+    let earned_now = earned();
+
+    if aloud() {
+        return rsx! {
+            ReadAloud {
+                chapter_id: aloud_chapter,
+                text: aloud_text,
+                on_close: move |coins: u32| {
+                    earned.set(earned() + coins);
+                    aloud.set(false);
+                    data.refresh_after_practice();
+                },
+            }
+        };
+    }
+
     rsx! {
         div { class: format!("fixed inset-0 z-50 overflow-y-auto {} {}", theme.bg(), theme.text()),
             ScreenHeader {
@@ -632,7 +697,36 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                 kicker,
                 size: Size::Sm,
                 sticky: true,
-                on_back: move |_| on_close.call(()),
+                on_back: move |_| {
+                    speech::stop();
+                    on_close.call(());
+                },
+            }
+            // listen, or read it aloud yourself (coins for both)
+            div { class: "px-5 pt-2 flex items-center gap-2 max-w-prose mx-auto",
+                Button {
+                    label: listen_label,
+                    icon: listen_icon,
+                    variant: ButtonVariant::Outline,
+                    tone: Tone::Blue,
+                    size: Size::Sm,
+                    onclick: listen,
+                }
+                Button {
+                    label: theme.t("Read it aloud"),
+                    icon: rsx! { Mic { class: "size-4" } },
+                    variant: ButtonVariant::Outline,
+                    tone: Tone::Green,
+                    size: Size::Sm,
+                    onclick: move |_| {
+                        speech::stop();
+                        listening.set(false);
+                        aloud.set(true);
+                    },
+                }
+                if earned_now > 0 {
+                    Pill { label: "", value: format!("+{earned_now}"), icon: rsx! { Coins { class: "size-3.5" } }, tone: Tone::Gold, size: Size::Sm }
+                }
             }
             article { class: "px-5 pt-2 pb-10 flex flex-col gap-4 max-w-prose mx-auto",
                 if paragraphs.is_empty() {
@@ -652,6 +746,8 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                             onclick: move |_| {
                                 let n = number - 1;
                                 store::write(|tx| library::set_chapter(tx, &id_prev, n));
+                                speech::stop();
+                                listening.set(false);
                                 chapter.set(n);
                             },
                         }
@@ -663,6 +759,8 @@ fn BookReader(book_id: String, on_close: EventHandler<()>) -> Element {
                             full_width: true,
                             onclick: move |_| {
                                 let done = current_id.clone();
+                                speech::stop();
+                                listening.set(false);
                                 store::write(|tx| library::finish_chapter(tx, &done));
                                 if at_end {
                                     on_close.call(());

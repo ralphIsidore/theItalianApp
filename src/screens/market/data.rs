@@ -827,32 +827,49 @@ pub fn open_earned_box(tx: &Transaction) -> Result<Option<BoxReward>> {
     open_box(tx, 0).map(Some)
 }
 
-/// A practice round ended. Every few rounds (lootBox.everyRounds) earns a
-/// box. Returns true if this round earned one.
-pub fn finish_round(tx: &Transaction) -> Result<bool> {
-    let done: i64 = tx
-        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'rounds_done'", [], |r| r.get(0))
-        .unwrap_or(0)
-        + 1;
-    tx.execute(
-        "INSERT INTO meta (key, value) VALUES ('rounds_done', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![done.to_string()],
-    )?;
-    let every = num(&economy()["lootBox"]["everyRounds"], 3.0).max(1.0) as i64;
-    if done % every == 0 {
-        add_boxes(tx, 1)?;
-        return Ok(true);
+/// The chance a round earns a box (economy.lootBox.earn): `since` is rounds
+/// since the last box, this one included; `great` is a round of 80% or more.
+/// Nothing right after a box, rising odds the longer you go without one, and
+/// a sure box after `pityRounds`, so it's random but never feels stingy.
+pub fn box_chance(since: i64, great: bool) -> f64 {
+    let earn = &economy()["lootBox"]["earn"];
+    let min_between = num(&earn["minRoundsBetween"], 2.0) as i64;
+    let pity = num(&earn["pityRounds"], 10.0) as i64;
+    if since < min_between {
+        return 0.0;
     }
-    Ok(false)
+    if since >= pity {
+        return 1.0;
+    }
+    let base = num(&earn["baseChance"], 0.12);
+    let bonus = if great { num(&earn["greatBonus"], 0.15) } else { 0.0 };
+    let step = num(&earn["dryStep"], 0.05);
+    (base + bonus + step * (since - min_between) as f64).min(1.0)
 }
 
-/// Rounds to go until the next earned box.
-pub fn rounds_to_next_box(conn: &Connection) -> u32 {
-    let done: i64 = conn
-        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'rounds_done'", [], |r| r.get(0))
-        .unwrap_or(0);
-    let every = num(&economy()["lootBox"]["everyRounds"], 3.0).max(1.0) as i64;
-    (every - done % every) as u32
+/// A practice round ended: maybe a box drops (random, see `box_chance`).
+/// Returns true if this round earned one.
+pub fn finish_round(tx: &Transaction, great: bool) -> Result<bool> {
+    let read = |key: &str| -> i64 {
+        tx.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?1", params![key], |r| r.get(0)).unwrap_or(0)
+    };
+    let set = |key: &str, v: i64| -> Result<()> {
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, v.to_string()],
+        )?;
+        Ok(())
+    };
+    set("rounds_done", read("rounds_done") + 1)?;
+    let since = read("rounds_since_box") + 1;
+    let roll = (rarity_seed() % 1_000_000) as f64 / 1_000_000.0;
+    if roll < box_chance(since, great) {
+        add_boxes(tx, 1)?;
+        set("rounds_since_box", 0)?;
+        return Ok(true);
+    }
+    set("rounds_since_box", since)?;
+    Ok(false)
 }
 
 /// The secret packs, for the Market's collection: (Italian name, found).
@@ -1005,6 +1022,10 @@ pub fn practice_streak(conn: &Connection) -> u32 {
 
 /// Make an owned voice or theme the one in use.
 pub fn set_active(tx: &Transaction, category: &str, key: &str) -> Result<()> {
+    // a natural voice (Sara, Nicola): start fetching its file now
+    if category == "voice" && crate::narrator::is_natural(key) {
+        crate::narrator::prepare(key);
+    }
     tx.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![format!("active_{category}"), key],
@@ -1098,6 +1119,16 @@ mod tests {
 #[cfg(test)]
 mod loot_tests {
     use super::*;
+
+    #[test]
+    fn boxes_are_random_but_earned() {
+        // never right after a box, always after a long dry spell
+        assert_eq!(box_chance(1, true), 0.0);
+        assert_eq!(box_chance(10, false), 1.0);
+        // great rounds and dry spells raise the odds
+        assert!(box_chance(3, true) > box_chance(3, false));
+        assert!(box_chance(6, false) > box_chance(3, false));
+    }
 
     #[test]
     fn weights_pick_fairly_and_skip_empty_outcomes() {

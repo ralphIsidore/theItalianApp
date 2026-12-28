@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use icons::X;
 
-use crate::downloads::{self, DownloadState};
+use crate::downloads::{self, DownloadState, SETTINGS_FOCUS};
 use crate::models::{loaded_model, model_dir, use_model_manager, ModelStatus};
 use crate::state::*; // Language, ModelKind, use_settings
 
@@ -13,6 +13,15 @@ const SWIPE_DISTANCE: f64 = 50.0;
 /// Allowed range for inference threads.
 const MIN_THREADS: usize = 1;
 const MAX_THREADS: usize = 4;
+
+// ---------- opening Settings at one model ----------
+// SETTINGS_FOCUS and open_settings_at live in downloads.rs, so every page can
+// reach them; the drawer below watches SETTINGS_FOCUS.
+
+/// The page id of a model's section, so the drawer can scroll to it.
+fn section_id(kind: ModelKind) -> String {
+    format!("model-{}", kind.label()).to_lowercase().replace(' ', "-")
+}
 
 /// x position of the first finger in a touch event.
 fn touch_x(e: &TouchEvent) -> Option<f64> {
@@ -33,6 +42,27 @@ pub fn SettingsDrawer() -> Element {
         ("bg-white text-black", "border-gray-200", "bg-gray-200 text-black")
     };
     let slide = if open() { "translate-x-0" } else { "translate-x-full" };
+
+    // "Get it in Settings" from another page: open, switch the model on, and
+    // scroll to its section once the drawer has slid in
+    use_effect(move || {
+        if let Some(kind) = SETTINGS_FOCUS() {
+            settings.write().models.get_mut(kind).enabled = true;
+            open.set(true);
+            let id = section_id(kind);
+            spawn(async move {
+                let _ = document::eval(&format!(
+                    "setTimeout(() => document.getElementById('{id}')?.scrollIntoView({{ behavior: 'smooth', block: 'center' }}), 350)"
+                ));
+            });
+        }
+    });
+    // closing the drawer ends the highlight
+    use_effect(move || {
+        if !open() && SETTINGS_FOCUS.peek().is_some() {
+            *SETTINGS_FOCUS.write() = None;
+        }
+    });
 
     rsx! {
         // strip along the right edge: swipe left from here (or click it) to open
@@ -108,6 +138,8 @@ pub fn SettingsDrawer() -> Element {
                     }
                 }
 
+                LooksSection { chip, border }
+
                 div { class: "space-y-4",
                     h3 { class: "text-base font-semibold", "AI models" }
                     for kind in ModelKind::ALL {
@@ -119,6 +151,61 @@ pub fn SettingsDrawer() -> Element {
     }
 }
 
+// ---------- looks: themes, aura, shelves, voice ----------
+
+/// Pick from the looks you own (bought in the Market or won in a loot box).
+/// Free defaults are always there. New ones come from the Market.
+#[component]
+fn LooksSection(chip: &'static str, border: &'static str) -> Element {
+    // bumped after a change, so this section reads the looks again
+    let mut changed = use_signal(|| 0u32);
+    let _ = changed();
+    let looks = crate::store::read(crate::screens::market::data::owned_looks).unwrap_or_default();
+    let streak = crate::store::read(|c| Ok(crate::screens::market::data::practice_streak(c))).unwrap_or(0);
+    let groups: [(&str, &str, Option<String>); 4] = [
+        ("theme", "Colours", None),
+        (
+            "aura",
+            "Aura",
+            Some(format!(
+                "Practise days in a row and the screen starts to glow: gently from 3 days, brighter at 7, strongest at 14. You're on {streak} day{}.",
+                if streak == 1 { "" } else { "s" }
+            )),
+        ),
+        ("shelf_style", "Vault shelves", None),
+        ("voice", "Narrator voice", None),
+    ];
+
+    rsx! {
+        div { class: "space-y-4 pt-4 border-t {border}",
+            h3 { class: "text-base font-semibold", "Themes" }
+            for (category , heading , note) in groups {
+                div { class: "space-y-2",
+                    span { class: "text-sm font-medium", "{heading}" }
+                    if let Some(text) = note {
+                        p { class: "text-xs opacity-70", "{text}" }
+                    }
+                    div { class: "flex flex-wrap gap-2",
+                        for look in looks.iter().filter(|l| l.category == category).cloned() {
+                            button {
+                                class: if look.active { "px-3 py-1 rounded text-sm bg-green-600 text-white".to_string() } else { format!("px-3 py-1 rounded text-sm {chip}") },
+                                onclick: move |_| {
+                                    let (category, key) = (look.category.clone(), look.key.clone());
+                                    crate::store::write(|tx| crate::screens::market::data::set_active(tx, &category, &key));
+                                    crate::components::refresh_palette();
+                                    changed += 1;
+                                },
+                                "{look.name}"
+                            }
+                        }
+                    }
+                }
+            }
+            p { class: "text-xs opacity-60", "More themes, auras, shelves and voices are in the Market." }
+        }
+    }
+}
+
 // ---------- one model's settings ----------
 
 #[component]
@@ -126,6 +213,13 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
     let mut settings = use_settings();
     let status = use_model_manager().status;
     let cfg = settings.read().models.get(kind).clone();
+    // opened from a "Get it" button for this model: ring it and pulse Download
+    let focused = SETTINGS_FOCUS() == Some(kind);
+    let section_class = if focused {
+        format!("space-y-3 pt-4 border-t {border} rounded-xl ring-2 ring-green-500 p-3 -mx-1 bg-green-500/10")
+    } else {
+        format!("space-y-3 pt-4 border-t {border}")
+    };
 
     // only show status for the model this section is about
     let status_text = match status() {
@@ -143,7 +237,10 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
     };
 
     rsx! {
-        div { class: "space-y-3 pt-4 border-t {border}",
+        div { id: section_id(kind), class: section_class,
+            if focused {
+                p { class: "text-sm font-semibold text-green-600", "Tap Download below. It's free, and only needed once." }
+            }
             label { class: "flex items-center justify-between",
                 span { class: "font-medium", "{kind.label()}" }
                 input {
@@ -171,7 +268,7 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
 
             // download the model file from inside the app, where the app knows one
             if downloads::has_files(kind) {
-                ModelDownload { kind, model_id: cfg.model_id.clone(), chip }
+                ModelDownload { kind, model_id: cfg.model_id.clone(), chip, highlight: focused }
             }
 
             // CPU threads: more is faster but uses more battery and gets the phone hot
@@ -210,7 +307,7 @@ fn ModelSection(kind: ModelKind, chip: &'static str, border: &'static str) -> El
 /// Download button, progress bar, or "ready" line for one model's file.
 /// The download keeps going if Settings is closed.
 #[component]
-fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Element {
+fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str, #[props(default)] highlight: bool) -> Element {
     let dl = downloads::use_download();
     let manager = use_model_manager();
     let settings = use_settings();
@@ -270,7 +367,7 @@ fn ModelDownload(kind: ModelKind, model_id: String, chip: &'static str) -> Eleme
                 p { class: "text-sm opacity-70", "Model file ready · {file.source}" }
             } else {
                 button {
-                    class: "px-3 py-1 rounded text-sm bg-green-600 text-white disabled:opacity-50",
+                    class: if highlight { "w-full px-3 py-3 rounded-xl text-base font-semibold bg-green-600 text-white animate-pulse disabled:opacity-50" } else { "px-3 py-1 rounded text-sm bg-green-600 text-white disabled:opacity-50" },
                     disabled: busy_elsewhere,
                     onclick: move |_| downloads::start(dl, kind, start_id.clone(), dir.clone()),
                     "Download model · {file.size_label}"

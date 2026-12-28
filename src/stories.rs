@@ -547,7 +547,12 @@ pub fn create_story(root: &Path, options: &StoryOptions) -> std::result::Result<
     let hint = format!("{:x}", options.seed);
     let book = crate::library::prepare_text(root, &story.text, true, &story.title, None, "generated", &hint, None)
         .map_err(|_| StoryError::Save)?;
-    match crate::store::write(|tx| crate::library::register_book(tx, &book)) {
+    // register it, and note what it adds to the Vault ("up next" words, the toast)
+    match crate::store::write(|tx| {
+        let report = crate::library::register_book(tx, &book)?;
+        crate::vault_news::record_story(tx, &report.book_id, &story.text)?;
+        Ok(report)
+    }) {
         Some(report) => Ok(report.book_id),
         None => {
             let _ = std::fs::remove_dir_all(root.join(&book.folder));
@@ -1556,7 +1561,12 @@ pub fn save_story(root: &Path, title: &str, body: &str, seed: u64) -> std::resul
     let text = format!("# {title}\n\n{}\n", body.trim());
     let book = crate::library::prepare_text(root, &text, true, title, None, "generated", &format!("{seed:x}"), None)
         .map_err(|_| StoryError::Save)?;
-    match crate::store::write(|tx| crate::library::register_book(tx, &book)) {
+    // register it, and note what it adds to the Vault ("up next" words, the toast)
+    match crate::store::write(|tx| {
+        let report = crate::library::register_book(tx, &book)?;
+        crate::vault_news::record_story(tx, &report.book_id, body)?;
+        Ok(report)
+    }) {
         Some(report) => Ok(report.book_id),
         None => {
             let _ = std::fs::remove_dir_all(root.join(&book.folder));

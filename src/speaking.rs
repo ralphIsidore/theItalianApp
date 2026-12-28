@@ -245,17 +245,52 @@ pub const WORD_YELLOW: f32 = 0.5;
 pub const SENTENCE_GREEN: f32 = 0.8;
 pub const SENTENCE_YELLOW: f32 = 0.6;
 /// A right sound the model was less sure of than this counts as unclear (yellow).
-pub const CLEAR_SOUND: f32 = 0.5;
+/// The small int8 model is rarely very sure, so this is low.
+pub const CLEAR_SOUND: f32 = 0.3;
+/// An extra sound in the middle of the recording costs this much (noise and
+/// breaths before the first word or after the last cost nothing).
+pub const EXTRA_SOUND_COST: f32 = 0.25;
+
+/// Sounds a learner, a phone mic or the model mix up easily: close vowels,
+/// voiced and voiceless pairs, l/r and their soft forms. Saying one for the
+/// other is "almost" (yellow), not wrong.
+pub fn near(a: char, b: char) -> bool {
+    const PAIRS: [(char, char); 13] = [
+        ('e', 'i'),
+        ('o', 'u'),
+        ('a', 'e'),
+        ('a', 'o'),
+        ('t', 'd'),
+        ('p', 'b'),
+        ('k', 'g'),
+        ('f', 'v'),
+        ('s', 'ʃ'),
+        ('n', 'm'),
+        ('n', 'ɲ'),
+        ('l', 'ʎ'),
+        ('l', 'r'),
+    ];
+    PAIRS.iter().any(|&(x, y)| (a == x && b == y) || (a == y && b == x))
+}
 
 /// The model's timed sounds in the shared alphabet: a token like "tʃ" becomes
 /// two sounds sharing its time.
 pub fn heard_timed(tokens: &[(String, f32, f32, f32)]) -> Vec<Heard> {
-    let mut out = Vec::new();
+    let mut out: Vec<Heard> = Vec::new();
     for (token, start, end, prob) in tokens {
         let chars: Vec<char> = token.chars().filter_map(coarse).collect();
         let step = (end - start) / chars.len().max(1) as f32;
         for (k, c) in chars.into_iter().enumerate() {
-            out.push(Heard { sound: c, start: start + step * k as f32, end: start + step * (k + 1) as f32, prob: *prob });
+            let h = Heard { sound: c, start: start + step * k as f32, end: start + step * (k + 1) as f32, prob: *prob };
+            // a doubled consonant ("tt" in "gatto") heard as two: one sound,
+            // since the target counts it once too
+            match out.last_mut() {
+                Some(last) if last.sound == c && !is_vowel(c) => {
+                    last.end = h.end;
+                    last.prob = last.prob.max(h.prob);
+                }
+                _ => out.push(h),
+            }
         }
     }
     out
@@ -278,29 +313,31 @@ pub fn score_timed(target: &[WordSounds], heard: &[Heard]) -> SpeakScore {
         .flat_map(|(w, ws)| ws.sounds.iter().map(move |c| (*c, w)))
         .collect();
     let (n, m) = (expected.len(), heard.len());
-    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    // cost of saying `b` for `a`: right 0, close 0.5, wrong 1
+    let cost = |a: char, b: char| if a == b { 0.0 } else if near(a, b) { 0.5 } else { 1.0 };
+    let mut d = vec![vec![0.0f32; m + 1]; n + 1];
     for i in 0..=n {
-        d[i][0] = i;
+        d[i][0] = i as f32;
     }
     for j in 0..=m {
-        d[0][j] = j;
+        d[0][j] = j as f32;
     }
     for i in 1..=n {
         for j in 1..=m {
-            let same = if expected[i - 1].0 == heard[j - 1].sound { 0 } else { 1 };
-            d[i][j] = (d[i - 1][j - 1] + same).min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+            let sub = d[i - 1][j - 1] + cost(expected[i - 1].0, heard[j - 1].sound);
+            d[i][j] = sub.min(d[i - 1][j] + 1.0).min(d[i][j - 1] + 1.0);
         }
     }
     // walk back: what each expected sound lined up with
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
     let mut paired: Vec<Option<usize>> = vec![None; n];
     let (mut i, mut j) = (n, m);
     while i > 0 && j > 0 {
-        let same = expected[i - 1].0 == heard[j - 1].sound;
-        if d[i][j] == d[i - 1][j - 1] + if same { 0 } else { 1 } {
+        if close(d[i][j], d[i - 1][j - 1] + cost(expected[i - 1].0, heard[j - 1].sound)) {
             paired[i - 1] = Some(j - 1);
             i -= 1;
             j -= 1;
-        } else if d[i][j] == d[i - 1][j] + 1 {
+        } else if close(d[i][j], d[i - 1][j] + 1.0) {
             i -= 1;
         } else {
             j -= 1;
@@ -315,6 +352,14 @@ pub fn score_timed(target: &[WordSounds], heard: &[Heard]) -> SpeakScore {
                 expected: *c,
                 heard: Some(h.sound),
                 verdict: if h.prob >= CLEAR_SOUND { Verdict::Green } else { Verdict::Yellow },
+                start: h.start,
+                end: h.end,
+                word: *w,
+            },
+            Some(h) if near(*c, h.sound) => SoundMark {
+                expected: *c,
+                heard: Some(h.sound),
+                verdict: Verdict::Yellow,
                 start: h.start,
                 end: h.end,
                 word: *w,
@@ -368,12 +413,17 @@ pub fn score_timed(target: &[WordSounds], heard: &[Heard]) -> SpeakScore {
             }
         })
         .collect();
-    // the whole: sound values, less half a point for each extra sound not asked for
-    let extra = m.saturating_sub(paired.iter().filter(|p| p.is_some()).count()) as f32;
+    // the whole: sound values, less a little for each extra sound in the
+    // middle (noise before the first word or after the last is free)
+    let used: Vec<usize> = paired.iter().flatten().copied().collect();
+    let extra = match (used.iter().min(), used.iter().max()) {
+        (Some(&first), Some(&last)) => (last - first + 1).saturating_sub(used.len()) as f32,
+        _ => 0.0,
+    };
     let overall = if n == 0 {
         0.0
     } else {
-        ((sounds.iter().map(|s| value(s.verdict)).sum::<f32>() - extra * 0.5) / n as f32).clamp(0.0, 1.0)
+        ((sounds.iter().map(|s| value(s.verdict)).sum::<f32>() - extra * EXTRA_SOUND_COST) / n as f32).clamp(0.0, 1.0)
     };
     SpeakScore {
         words,
@@ -381,6 +431,65 @@ pub fn score_timed(target: &[WordSounds], heard: &[Heard]) -> SpeakScore {
         verdict: Verdict::from_score(overall, SENTENCE_GREEN, SENTENCE_YELLOW),
         accuracy: (overall * 100.0).round() as u8,
         sounds,
+    }
+}
+
+// ---------- hearing when you've finished ----------
+
+/// Watches the mic level (one reading every `STEP_MS`) and says when the
+/// learner has finished talking: some speech, then about a second of quiet.
+/// The first few readings set the room's noise level, and it keeps the
+/// quietest level it sees, so a noisy room or emulator still works.
+#[derive(Clone, Debug)]
+pub struct SpeechEnd {
+    floor: f32,
+    readings: u32,
+    speaking_ms: u32,
+    quiet_ms: u32,
+    total_ms: u32,
+}
+
+impl SpeechEnd {
+    /// How often the level is read.
+    pub const STEP_MS: u32 = 80;
+    /// Quiet after speech that ends the recording.
+    pub const END_QUIET_MS: u32 = 1000;
+    /// Speech needed before quiet can end it (a cough isn't a sentence).
+    pub const MIN_SPEECH_MS: u32 = 240;
+    /// Stop anyway after this long.
+    pub const MAX_MS: u32 = 12_000;
+
+    pub fn new() -> Self {
+        Self { floor: 1.0, readings: 0, speaking_ms: 0, quiet_ms: 0, total_ms: 0 }
+    }
+
+    /// Has the learner been speaking yet?
+    pub fn heard_speech(&self) -> bool {
+        self.speaking_ms >= Self::MIN_SPEECH_MS
+    }
+
+    /// Add one level reading (0.0 to 1.0). True when it's time to stop.
+    pub fn push(&mut self, level: f32) -> bool {
+        self.total_ms += Self::STEP_MS;
+        self.floor = self.floor.min(level);
+        self.readings += 1;
+        if self.readings <= 3 {
+            return false;
+        }
+        let loud = level > (self.floor * 2.5).max(0.08);
+        if loud {
+            self.speaking_ms += Self::STEP_MS;
+            self.quiet_ms = 0;
+        } else if self.heard_speech() {
+            self.quiet_ms += Self::STEP_MS;
+        }
+        (self.heard_speech() && self.quiet_ms >= Self::END_QUIET_MS) || self.total_ms >= Self::MAX_MS
+    }
+}
+
+impl Default for SpeechEnd {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -470,6 +579,47 @@ fn due(greens: u32, minutes_ago: f64, last: &str) -> bool {
 /// texts again, so they stick), then new ones: phrases and idioms (the word
 /// list and any phrase pack you own), sentences from your books (generated
 /// and imported), and one teaser phrase you haven't unlocked yet.
+/// The longest text Speaking asks for, in seconds at a learner's pace. The
+/// recording stops at `SpeechEnd::MAX_MS` (12 s), so this leaves room to
+/// spare and nothing gets cut off.
+pub const MAX_SAY_SECONDS: f32 = 7.0;
+/// A careful learner's pace: syllables a second.
+pub const LEARNER_SYLLABLES_PER_SECOND: f32 = 2.5;
+
+/// About how long a learner takes to say `text`: its syllables (each run of
+/// vowels in a word) at a learner's pace, plus a moment to start.
+pub fn speaking_seconds(text: &str) -> f32 {
+    let syllables: usize = target_sounds(text)
+        .iter()
+        .map(|w| {
+            let mut runs = 0;
+            let mut in_vowel = false;
+            for c in &w.sounds {
+                let v = is_vowel(*c);
+                if v && !in_vowel {
+                    runs += 1;
+                }
+                in_vowel = v;
+            }
+            runs.max(1)
+        })
+        .sum();
+    syllables as f32 / LEARNER_SYLLABLES_PER_SECOND + 0.5
+}
+
+/// Below this many familiar words, Speaking keeps to short, simple texts.
+pub const BEGINNER_WORDS: usize = 50;
+/// The longest new text for a beginner, in seconds ("Sto bene, grazie.").
+pub const BEGINNER_SAY_SECONDS: f32 = 3.0;
+
+/// The longest new story sentence for a beginner, in seconds.
+pub const BEGINNER_STORY_SECONDS: f32 = 5.0;
+
+/// Short enough to say in one go without being cut off.
+pub fn fits_one_take(text: &str) -> bool {
+    speaking_seconds(text) <= MAX_SAY_SECONDS
+}
+
 pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: i64) -> Result<Vec<SpeakItem>> {
     let known: HashSet<String> = conn
         .prepare("SELECT term_id FROM term_progress WHERE status IN ('familiar', 'mastered')")?
@@ -480,18 +630,36 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
     let said = history(conn)?;
     let mut candidates: Vec<SpeakItem> = Vec::new();
     let mut teasers: Vec<SpeakItem> = Vec::new();
+    // phrases with no verb ("Grazie mille!", "Per favore."): not full
+    // sentences, so at most one a round, after the sentences
+    let mut fragments: HashSet<String> = HashSet::new();
 
     // phrases and idioms
-    let phrases: Vec<(String, String)> = conn
-        .prepare("SELECT id, text FROM terms WHERE type IN ('phrase', 'idiom') ORDER BY COALESCE(frequency_rank, 999999), id")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let phrases: Vec<(String, String, Option<String>)> = conn
+        .prepare("SELECT id, text, level FROM terms WHERE type IN ('phrase', 'idiom') ORDER BY COALESCE(frequency_rank, 999999), id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_>>()?;
-    for (id, text) in phrases {
+    for (id, text, level) in phrases {
+        // a phrase ending in "…" is a frame to fill in ("Mi chiamo…"): not a whole thing to say
+        if text.trim_end().ends_with('…') {
+            continue;
+        }
         let parts: Vec<String> = conn
             .prepare("SELECT word_term_id FROM term_components WHERE phrase_term_id = ?1 ORDER BY position")?
             .query_map(params![id], |r| r.get(0))?
             .collect::<Result<_>>()?;
         let text = text.trim_end_matches('…').trim().to_string();
+        let has_verb: bool = conn
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM term_components tc JOIN terms t ON t.id = tc.word_term_id
+                 WHERE tc.phrase_term_id = ?1 AND t.part_of_speech = 'verb'",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !has_verb {
+            fragments.insert(text.clone());
+        }
         let term_ids: Vec<String> = parts.iter().filter(|p| needy_ids.contains(p.as_str())).cloned().collect();
         let item = |source| SpeakItem { text: text.clone(), phrase_id: Some(id.clone()), term_ids: term_ids.clone(), source, greens: 0 };
         // bought in a phrase pack: yours to practise right away
@@ -502,18 +670,23 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
                 |r| r.get(0),
             )
             .unwrap_or(false);
-        if bought || parts.iter().any(|p| known.contains(p)) || known.contains(&id) {
+        // the everyday A1 phrases ("Come stai?", "Grazie mille!") are open
+        // from day one, so there's something to say right away
+        let everyday = level.as_deref() == Some("A1");
+        if everyday || bought || parts.iter().any(|p| known.contains(p)) || known.contains(&id) {
             candidates.push(item("phrase"));
         } else {
             teasers.push(item("teaser"));
         }
     }
 
-    // short sentences from your books, the ones you opened first
+    // sentences from books and stories you've opened (you've read them, now
+    // say them), the most recent first
     let chapters: Vec<String> = conn
         .prepare(
             "SELECT c.id FROM chapters c JOIN books b ON b.id = c.book_id
-             ORDER BY b.last_opened_at IS NULL, b.last_opened_at DESC, b.created_at DESC, c.number LIMIT 30",
+             WHERE b.last_opened_at IS NOT NULL
+             ORDER BY b.last_opened_at DESC, c.number LIMIT 30",
         )?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_>>()?;
@@ -521,7 +694,10 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
         let Some(text) = crate::library::chapter_text(conn, root, &chapter) else { continue };
         for sentence in text.split_inclusive(['.', '!', '?']) {
             let sentence = sentence.trim().trim_start_matches('#').trim();
-            if !(3..=10).contains(&sentence.split_whitespace().count()) {
+            // whole sentences only (the last piece of a chapter may not end
+            // in . ! or ?), at least 3 words, and short enough for one take
+            let whole = sentence.ends_with(['.', '!', '?']);
+            if !whole || sentence.split_whitespace().count() < 3 || !fits_one_take(sentence) {
                 continue;
             }
             let tokens: HashSet<String> = crate::library::tokenize(&sentence.to_lowercase()).into_iter().map(|t| t.word).collect();
@@ -535,6 +711,9 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
     // reviews: said before and due again, fewest greens first
     let mut reviews: Vec<SpeakItem> = Vec::new();
     let mut fresh: Vec<SpeakItem> = Vec::new();
+    // nothing longer than one take, phrases and old reviews included
+    candidates.retain(|i| fits_one_take(&i.text));
+    teasers.retain(|i| fits_one_take(&i.text));
     for mut item in candidates.into_iter().chain(teasers.iter().cloned()) {
         match said.get(&item.text) {
             Some((greens, ago, last)) => {
@@ -549,8 +728,40 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
         }
     }
     reviews.sort_by_key(|i| i.greens);
-    // new texts that help a word toward mastery come first
-    fresh.sort_by_key(|i| std::cmp::Reverse(i.term_ids.len()));
+    // new texts: simple first. While you know few words, short ones only
+    // (under about 3 seconds); then the ones that help a word toward mastery
+    // first, shorter before longer
+    let beginner = known.len() < BEGINNER_WORDS;
+    if beginner {
+        // story sentences you've read can be a little longer
+        fresh.retain(|i| {
+            let limit = if i.source == "book" { BEGINNER_STORY_SECONDS } else { BEGINNER_SAY_SECONDS };
+            speaking_seconds(&i.text) <= limit
+        });
+    }
+    let tenths = |i: &SpeakItem| (speaking_seconds(&i.text) * 10.0) as i64;
+    if beginner {
+        fresh.sort_by_key(|i| (tenths(i), std::cmp::Reverse(i.term_ids.len())));
+    } else {
+        fresh.sort_by_key(|i| (std::cmp::Reverse(i.term_ids.len()), tenths(i)));
+    }
+    // full sentences first; one verbless phrase at most, at the end
+    let (sentences, mut short_bits): (Vec<SpeakItem>, Vec<SpeakItem>) =
+        fresh.into_iter().partition(|i| !fragments.contains(&i.text));
+    short_bits.truncate(1);
+    // take turns: a phrase, then a sentence from your stories, so every round
+    // has some of both
+    let (stories, phrases): (Vec<SpeakItem>, Vec<SpeakItem>) = sentences.into_iter().partition(|i| i.source == "book");
+    let mut stories = stories.into_iter();
+    let mut mixed: Vec<SpeakItem> = Vec::new();
+    for p in phrases {
+        mixed.push(p);
+        if let Some(st) = stories.next() {
+            mixed.push(st);
+        }
+    }
+    mixed.extend(stories);
+    let fresh: Vec<SpeakItem> = mixed.into_iter().chain(short_bits).collect();
 
     // a round: reviews first (up to most of it), then new, then one teaser
     let mut round: Vec<SpeakItem> = reviews.into_iter().take(count.saturating_sub(2).max(1)).collect();
@@ -561,7 +772,7 @@ pub fn speak_items(conn: &Connection, root: &Path, count: usize, greens_needed: 
             None => break,
         }
     }
-    if let Some(teaser) = teasers.into_iter().find(|t| !said.contains_key(&t.text)) {
+    if let Some(teaser) = teasers.into_iter().find(|t| !said.contains_key(&t.text) && !fragments.contains(&t.text)) {
         round.push(teaser);
     } else if let Some(item) = fresh.next() {
         round.push(item);
@@ -682,5 +893,55 @@ mod tests {
         let words: Vec<&str> = t.iter().map(|w| w.word.as_str()).collect();
         assert_eq!(words, ["Sto", "bene", "grazie"]);
         assert_eq!(target_sounds("l'acqua")[0].word, "l'acqua");
+    }
+
+    #[test]
+    fn close_sounds_are_almost_and_noise_at_the_edges_is_free() {
+        let target = target_sounds("gatto");
+        // g a t t o, said "gado" with breath before and after
+        let tokens: Vec<(String, f32, f32, f32)> = ["h", "g", "a", "d", "o", "h"]
+            .iter()
+            .enumerate()
+            .map(|(k, t)| (t.to_string(), k as f32 * 0.1, k as f32 * 0.1 + 0.1, 0.9))
+            .collect();
+        let r = score_timed(&target, &heard_timed(&tokens));
+        assert_eq!(r.sounds[2].verdict, Verdict::Yellow, "t heard as d is close");
+        assert!(r.accuracy >= 85, "{}", r.accuracy);
+        // the doubled t heard twice is still one sound
+        let twice: Vec<(String, f32, f32, f32)> = ["g", "a", "t", "t", "o"]
+            .iter()
+            .enumerate()
+            .map(|(k, t)| (t.to_string(), k as f32 * 0.1, k as f32 * 0.1 + 0.1, 0.9))
+            .collect();
+        assert_eq!(score_timed(&target, &heard_timed(&twice)).accuracy, 100);
+    }
+
+    #[test]
+    fn it_stops_after_you_finish_talking() {
+        let mut end = SpeechEnd::new();
+        // room noise, then speech, then quiet
+        let mut levels = vec![0.03; 5];
+        levels.extend(vec![0.4; 10]);
+        levels.extend(vec![0.03; 20]);
+        let stop_at = levels.iter().position(|l| end.push(*l)).expect("should stop");
+        let quiet_steps = SpeechEnd::END_QUIET_MS.div_ceil(SpeechEnd::STEP_MS) as usize;
+        assert_eq!(stop_at, 15 + quiet_steps - 1);
+        // silence alone never ends it early
+        let mut end = SpeechEnd::new();
+        assert!(!(0..50).any(|_| end.push(0.03)));
+    }
+
+    #[test]
+    fn texts_fit_in_one_take() {
+        assert!(fits_one_take("Il gatto dorme sul divano."));
+        assert!(fits_one_take("Vorrei un caffè, per favore."));
+        let long = "La mattina presto mia sorella prende sempre il treno per andare a lavorare in città con le sue amiche.";
+        assert!(!fits_one_take(long), "{}", speaking_seconds(long));
+        // the limit leaves room before the recording's own 12-second stop
+        assert!(MAX_SAY_SECONDS * 1000.0 < SpeechEnd::MAX_MS as f32);
+        // the starter phrases are beginner-sized
+        for p in ["Come stai?", "Sto bene, grazie.", "Grazie mille!", "Non c'è problema."] {
+            assert!(speaking_seconds(p) <= BEGINNER_SAY_SECONDS, "{p}: {}", speaking_seconds(p));
+        }
     }
 }

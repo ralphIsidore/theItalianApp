@@ -52,14 +52,14 @@ pub fn RoundReward(
     // count the round once, and cheer
     let box_earned = use_hook(move || {
         speech::say(if great { "Fantastico!" } else { "Ben fatto!" });
-        let earned = store::write(market::finish_round).unwrap_or(false);
+        // a box drops at random, more likely after a great round
+        let earned = store::write(|tx| market::finish_round(tx, great)).unwrap_or(false);
         // today's practice may have grown the streak: the aura can brighten
         refresh_palette();
         earned
     });
     let mut opened = use_signal(|| None::<String>);
     let waiting = store::read(|c| Ok(market::boxes_waiting(c))).unwrap_or(0);
-    let to_next = store::read(|c| Ok(market::rounds_to_next_box(c))).unwrap_or(3);
 
     let headline = if great { theme.t("Amazing!") } else { theme.t("Well done!") };
     let xp_line = format!("+{} XP", xp.round() as u32);
@@ -68,12 +68,13 @@ pub fn RoundReward(
     let box_line = if waiting > 0 {
         theme.t("{n} waiting to be opened").replace("{n}", &waiting.to_string())
     } else {
-        theme.t("Next free box in {n} rounds").replace("{n}", &to_next.to_string())
+        theme.t("Boxes drop at random after rounds. Great rounds make them likelier.").to_string()
     };
 
     let box_variant = if box_earned { CardVariant::Tinted } else { CardVariant::Plain };
     let open = move |_: MouseEvent| {
         if let Some(Some(reward)) = store::write(market::open_earned_box) {
+            crate::loot_reveal::show_reward(&reward);
             opened.set(Some(reward_line(&theme, &reward)));
             refresh_palette();
             data.refresh_after_practice();
@@ -94,9 +95,7 @@ pub fn RoundReward(
             div { class: "px-4 pt-2 flex flex-col gap-4",
                 // the cheer
                 div { class: "flex flex-col items-center gap-2 py-4 text-center",
-                    span { class: format!("animate-pulse {}", theme.tone(Tone::Gold).fg),
-                        Sparkles { class: "size-10" }
-                    }
+                    span { class: format!("animate-pulse {}", theme.tone(Tone::Gold).fg), Sparkles { class: "size-10" } }
                     h2 { class: "text-3xl font-extrabold", "{headline}" }
                     p { class: format!("text-sm {}", theme.muted()), "{score}" }
                     div { class: "flex items-center gap-3 mt-2",
@@ -105,20 +104,13 @@ pub fn RoundReward(
                                 Pill {
                                     label: "",
                                     value: coins_line,
-                                    icon: rsx! {
-                                        Coins { class: "size-4" }
-                                    },
+                                    icon: rsx! { Coins { class: "size-4" } },
                                     tone: Tone::Gold,
                                     size: Size::Lg,
                                 }
                             }
                         }
-                        Pill {
-                            label: "",
-                            value: xp_line,
-                            tone: Tone::Blue,
-                            size: Size::Lg,
-                        }
+                        Pill { label: "", value: xp_line, tone: Tone::Blue, size: Size::Lg }
                     }
                 }
 
@@ -141,9 +133,7 @@ pub fn RoundReward(
                 Card {
                     tone: Tone::Coral,
                     variant: box_variant,
-                    icon: rsx! {
-                        Gift { class: "size-5" }
-                    },
+                    icon: rsx! { Gift { class: "size-5" } },
                     title: box_title,
                     subtitle: box_line,
                     if let Some(line) = opened() {
@@ -152,9 +142,7 @@ pub fn RoundReward(
                         div { class: "mt-3",
                             Button {
                                 label: theme.t("Open it"),
-                                icon: rsx! {
-                                    Gift { class: "size-4" }
-                                },
+                                icon: rsx! { Gift { class: "size-4" } },
                                 tone: Tone::Coral,
                                 full_width: true,
                                 onclick: open,
@@ -165,9 +153,7 @@ pub fn RoundReward(
 
                 Button {
                     label: theme.t("Play again"),
-                    icon: rsx! {
-                        RotateCcw { class: "size-4" }
-                    },
+                    icon: rsx! { RotateCcw { class: "size-4" } },
                     full_width: true,
                     onclick: move |_| on_again.call(()),
                 }

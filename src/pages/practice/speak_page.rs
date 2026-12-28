@@ -17,16 +17,16 @@ use crate::app_data::use_app_data;
 use crate::audio::{Recorder, TARGET_RATE};
 use crate::components::*;
 use super::reward::RoundReward; // the end-of-round screen (pages/practice/reward.rs)
-use super::mic_access::MicAccess; // asks for the microphone when it's off
-use crate::models::{model_dir, use_model, use_model_manager, ModelStatus};
+use crate::mic_access::MicAccess; // asks for the microphone when it's off (src/mic_access.rs)
+use crate::models::{use_model, use_model_manager, ModelStatus};
 use crate::progress::{self, Answer, AnswerResult, Track};
-use crate::speaking::{self, SpeakItem, SpeakScore, Verdict};
+use crate::speaking::{self, SpeakItem, SpeakScore, SpeechEnd, Verdict};
 use crate::state::{self, use_settings, ModelKind};
 use crate::{speech, store};
 
 /// Things to say in one round.
 const ROUND_SIZE: usize = 5;
-/// Tries per text in a round before moving on.
+/// After this many tries without a pass, "Come back to it later" stands out.
 const MAX_TRIES: u32 = 3;
 /// Bars in the sound bar.
 const BAR_COUNT: usize = 48;
@@ -49,8 +49,8 @@ pub fn PracticeSpeak() -> Element {
     let theme = use_theme();
     let data = use_app_data();
     let status = use_model(ModelKind::Pronunciation);
-    let manager = use_model_manager();
     let settings = use_settings();
+    let manager = use_model_manager();
 
     let mut items = use_signal(load_round);
     let mut index = use_signal(|| 0usize);
@@ -67,6 +67,10 @@ pub fn PracticeSpeak() -> Element {
     let mut duration = use_signal(|| 0.0f32);
     // the word tapped for details
     let mut picked = use_signal(|| None::<usize>);
+    // every sound the listener heard last try, as it wrote them
+    let mut heard_raw = use_signal(String::new);
+    // texts moved to the end of this round with "Come back to it later"
+    let mut later = use_signal(Vec::<String>::new);
     // round totals
     let mut greens = use_signal(|| 0u32);
     let mut coins = use_signal(|| 0u32);
@@ -75,19 +79,22 @@ pub fn PracticeSpeak() -> Element {
     let mut moved = use_signal(Vec::<String>::new);
 
     let ready = matches!(status(), ModelStatus::Ready(ModelKind::Pronunciation));
-    let status_line: Option<String> = match status() {
-        ModelStatus::Ready(ModelKind::Pronunciation) => None,
-        ModelStatus::Loading(ModelKind::Pronunciation) => Some(theme.t("Getting the listener ready…").to_string()),
-        ModelStatus::Failed(ModelKind::Pronunciation, e) => {
-            let folder = model_dir(&settings.read().models.pronunciation.model_id)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            Some(format!(
-                "{}\n{e}\n{folder}",
-                theme.t("The listener isn't downloaded yet. Get it in Settings → Pronunciation.")
-            ))
+    // the listener isn't ready: say so plainly, with one button that opens
+    // Settings at the download (no file names, no folders)
+    // already on its way (the first-launch setup or Settings): show progress, not "Get it"
+    let dl_state = crate::downloads::use_download()();
+    let downloading = match &dl_state {
+        crate::downloads::DownloadState::Running { kind: ModelKind::Pronunciation, done, total, .. } => {
+            Some(format!("{} {}", theme.t("Downloading the listener…"), crate::downloads::progress_label(*done, *total)))
         }
-        _ => Some(theme.t("The pronunciation model is turned off in Settings.").to_string()),
+        _ => None,
+    };
+    let needs_listener = downloading.is_none()
+        && (matches!(status(), ModelStatus::Failed(ModelKind::Pronunciation, _))
+            || crate::downloads::needs_download(ModelKind::Pronunciation, &settings.read().models.pronunciation));
+    let status_line: Option<String> = match status() {
+        ModelStatus::Loading(ModelKind::Pronunciation) => Some(theme.t("Getting the listener ready…").to_string()),
+        _ => None,
     };
 
     let list = items();
@@ -130,6 +137,7 @@ pub fn PracticeSpeak() -> Element {
                     coins.set(0);
                     xp.set(0.0);
                     moved.set(Vec::new());
+                    later.set(Vec::new());
                 },
             }
         };
@@ -138,7 +146,9 @@ pub fn PracticeSpeak() -> Element {
     let item = list[index()].clone();
     let recording = recorder.read().is_some();
     let result = scored();
-    let done_with_item = matches!(&result, Some(r) if r.verdict == Verdict::Green) || tries() >= MAX_TRIES;
+    // Next only once it's green or nearly (yellow); a red try means try
+    // again, or come back to it later in the round
+    let passed = matches!(&result, Some(r) if r.verdict != Verdict::Red);
 
     let kicker = theme.t("{i} of {n}").replace("{i}", &(index() + 1).to_string()).replace("{n}", &list.len().to_string());
     let (source_label, source_tone) = match item.source {
@@ -153,12 +163,13 @@ pub fn PracticeSpeak() -> Element {
         Verdict::Red => theme.t("Not quite. Listen, then say it slowly.").to_string(),
     });
 
-    // record / stop: stopping sends the audio to the model thread, then scores each sound
+    // stopping (a tap, or the quiet after you finish talking) sends the audio
+    // to the model thread, then scores each sound
     let item_for_record = item.clone();
-    let record = move |_: MouseEvent| {
-        let current = recorder.write().take();
-        match current {
-            Some(rec) => {
+    let finish_recording = move || {
+        let Some(rec) = recorder.write().take() else { return };
+        {
+            {
                 let audio = rec.finish();
                 if (audio.len() as f32) < TARGET_RATE as f32 * 0.4 {
                     error.set(Some(theme.t("That was too short. Hold the button a little longer.").to_string()));
@@ -172,6 +183,7 @@ pub fn PracticeSpeak() -> Element {
                 spawn(async move {
                     match manager.recognize_sounds(audio).await {
                         Ok(heard) => {
+                            heard_raw.set(heard.iter().map(|h| h.token.as_str()).collect::<Vec<_>>().join(" "));
                             let tokens: Vec<(String, f32, f32, f32)> =
                                 heard.into_iter().map(|h| (h.token, h.start, h.end, h.prob)).collect();
                             let target = speaking::target_sounds(&item.text);
@@ -223,11 +235,22 @@ pub fn PracticeSpeak() -> Element {
                     analyzing.set(false);
                 });
             }
-            None => match Recorder::start() {
+        }
+    };
+    let finish_for_record = finish_recording.clone();
+    let record = move |_: MouseEvent| {
+        if recorder.read().is_some() {
+            let mut finish = finish_for_record.clone();
+            finish();
+            return;
+        }
+        {
+            match Recorder::start() {
                 Ok(rec) => {
                     error.set(None);
                     scored.set(None);
                     picked.set(None);
+                    heard_raw.set(String::new());
                     bars.set(Vec::new());
                     live.set(Vec::new());
                     // the live sound bar: a small thread reads the mic level ~12 times a second
@@ -241,21 +264,30 @@ pub fn PracticeSpeak() -> Element {
                             }
                         }
                     });
+                    // stop by itself about a second after you finish talking
+                    let mut finish = finish_for_record.clone();
                     spawn(async move {
                         use futures_util::StreamExt;
+                        let mut end = SpeechEnd::new();
                         while let Some(level) = rx.next().await {
-                            let mut l = live.write();
-                            l.push(level);
-                            let len = l.len();
-                            if len > BAR_COUNT {
-                                l.drain(..len - BAR_COUNT);
+                            {
+                                let mut l = live.write();
+                                l.push(level);
+                                let len = l.len();
+                                if len > BAR_COUNT {
+                                    l.drain(..len - BAR_COUNT);
+                                }
+                            }
+                            if end.push(level) {
+                                finish();
+                                break;
                             }
                         }
                     });
                     recorder.set(Some(rec));
                 }
                 Err(e) => error.set(Some(e)),
-            },
+            }
         }
     };
 
@@ -264,13 +296,37 @@ pub fn PracticeSpeak() -> Element {
         tries.set(0);
         scored.set(None);
         picked.set(None);
+        heard_raw.set(String::new());
+        bars.set(Vec::new());
+        error.set(None);
+    };
+    // the first time: to the end of this round. The second time: on to the
+    // next one (it comes back on its review schedule, since the try was saved)
+    let later_text = item.text.clone();
+    let come_back_later = move |_: MouseEvent| {
+        let i = index();
+        let first_time = !later.read().contains(&later_text);
+        if first_time {
+            later.write().push(later_text.clone());
+            let mut list = items.write();
+            if i < list.len() {
+                let it = list.remove(i);
+                list.push(it);
+            }
+        } else {
+            index.set(i + 1);
+        }
+        tries.set(0);
+        scored.set(None);
+        picked.set(None);
+        heard_raw.set(String::new());
         bars.set(Vec::new());
         error.set(None);
     };
 
     let text_to_hear = item.text.clone();
     let mic_label = if recording {
-        theme.t("Stop")
+        theme.t("Listening… tap when done, or just stop talking")
     } else if analyzing() {
         theme.t("Listening…")
     } else if result.is_some() {
@@ -280,7 +336,17 @@ pub fn PracticeSpeak() -> Element {
     };
     let mic_icon = if recording { rsx! { Square { class: "size-5" } } } else { rsx! { Mic { class: "size-5" } } };
     let mic_tone = if recording { Tone::Coral } else { Tone::Green };
-    let tries_line = theme.t("Try {t} of {m}").replace("{t}", &tries().to_string()).replace("{m}", &MAX_TRIES.to_string());
+    let tries_line = theme.t("Try {t}").replace("{t}", &tries().to_string());
+    let stuck = tries() >= MAX_TRIES && !passed;
+    let later_variant = if stuck { ButtonVariant::Solid } else { ButtonVariant::Outline };
+    // what the listener heard, for the "What it heard" panel
+    let expected_all: String = speaking::target_sounds(&item.text)
+        .iter()
+        .map(|w| w.sounds.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let heard_all = heard_raw();
+    let show_heard = result.is_some();
 
     // the sound bar: live while recording, your recording coloured by sound afterwards
     let tone_class = |v: Option<Verdict>| -> &'static str {
@@ -353,7 +419,7 @@ pub fn PracticeSpeak() -> Element {
     let detail = match (&result, picked()) {
         (Some(r), Some(i)) => r.words.get(i).map(|w| {
             let line = if w.verdict == Verdict::Green {
-                theme.t("Spot on.").to_string()
+                theme.t("Spot on: {e}").replace("{e}", &w.expected)
             } else if w.heard.is_empty() {
                 theme.t("Expected {e}, heard nothing").replace("{e}", &w.expected)
             } else {
@@ -373,6 +439,20 @@ pub fn PracticeSpeak() -> Element {
                 if let Some(line) = status_line {
                     Card { title: line }
                 }
+                if let Some(line) = downloading {
+                    Card { title: line }
+                }
+                if needs_listener {
+                    Card {
+                        tone: Tone::Green,
+                        icon: rsx! { Mic { class: "size-5" } },
+                        kicker: theme.t("One quick step"),
+                        title: theme.t("Get the listener"),
+                        subtitle: theme.t("Speaking needs a free download that checks how you sound. It runs on your phone, so it works offline. You only do this once."),
+                        action_label: theme.t("Get it"),
+                        on_action: move |_| crate::downloads::open_settings_at(ModelKind::Pronunciation),
+                    }
+                }
 
                 div { class: "flex flex-col items-center gap-3 pt-2 text-center",
                     Pill { label: source_label, tone: source_tone, size: Size::Sm }
@@ -380,9 +460,13 @@ pub fn PracticeSpeak() -> Element {
                         for (i , word , spoken , class) in word_chips {
                             button {
                                 class: class,
+                                disabled: recording,
                                 onclick: move |_| {
-                                    speech::say(&spoken);
-                                    picked.set(Some(i));
+                                    // not while recording: the mic would hear the phone
+                                    if recorder.peek().is_none() {
+                                        speech::say(&spoken);
+                                        picked.set(Some(i));
+                                    }
                                 },
                                 "{word}"
                             }
@@ -393,6 +477,8 @@ pub fn PracticeSpeak() -> Element {
                         label: theme.t("Hear it"),
                         variant: ButtonVariant::Outline,
                         tone: Tone::Blue,
+                        // the mic would record the phone's own voice
+                        disabled: recording || analyzing(),
                         onclick: move |_| speech::say(&text_to_hear),
                     }
                 }
@@ -426,19 +512,34 @@ pub fn PracticeSpeak() -> Element {
                         span { class: "font-bold text-lg", "{word}" }
                         span { class: format!("text-sm flex-1 {}", theme.muted()), "{line}" }
                     }
+                } else if show_heard {
+                    p { class: format!("text-center text-xs {}", theme.muted()), {theme.t("Tap a word to see what the app heard.")} }
+                }
+
+                // the raw sounds: what it expected and what the listener wrote down
+                if show_heard {
+                    details { class: format!("rounded-2xl border p-3 text-xs {} {}", theme.surface(), theme.line()),
+                        summary { class: "font-semibold cursor-pointer", {theme.t("What it heard")} }
+                        div { class: "pt-2 flex flex-col gap-1.5",
+                            span { class: theme.muted(), {theme.t("Expected")} }
+                            span { class: "font-mono break-words", "{expected_all}" }
+                            span { class: theme.muted(), {theme.t("Heard")} }
+                            span { class: "font-mono break-words", "{heard_all}" }
+                        }
+                    }
                 }
 
                 if let Some(line) = verdict_line {
                     p { class: "text-center font-semibold", "{line}" }
                 }
-                if tries() > 0 && !done_with_item {
+                if tries() > 0 && !passed {
                     p { class: format!("text-center text-xs {}", theme.muted()), "{tries_line}" }
                 }
                 if let Some(e) = error() {
                     p { class: format!("text-center text-sm {}", theme.tone(Tone::Coral).fg), "{e}" }
                 }
 
-                if done_with_item {
+                if passed && !recording {
                     Button {
                         label: theme.t("Next"),
                         icon: rsx! { ArrowRight { class: "size-4" } },
@@ -446,7 +547,8 @@ pub fn PracticeSpeak() -> Element {
                         full_width: true,
                         onclick: next,
                     }
-                } else if !mic_on() {
+                }
+                if !mic_on() {
                     MicAccess { on_allowed: move |_| mic_on.set(true) }
                 } else {
                     Button {
@@ -456,8 +558,19 @@ pub fn PracticeSpeak() -> Element {
                         active: recording,
                         loading: analyzing(),
                         disabled: !ready || analyzing(),
+                        variant: if passed && !recording { ButtonVariant::Outline } else { ButtonVariant::Solid },
                         full_width: true,
                         onclick: record,
+                    }
+                }
+                if tries() > 0 && !passed && !recording && !analyzing() {
+                    Button {
+                        label: theme.t("Come back to it later"),
+                        icon: rsx! { RotateCcw { class: "size-4" } },
+                        variant: later_variant,
+                        tone: Tone::Blue,
+                        full_width: true,
+                        onclick: come_back_later,
                     }
                 }
 

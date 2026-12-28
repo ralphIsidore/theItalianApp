@@ -109,6 +109,15 @@ pub fn has_files(kind: ModelKind) -> bool {
 }
 
 /// Is the model's file already in its folder?
+/// Should the app point the learner to Settings for this model? True when
+/// it's turned off or its chosen file isn't on the phone yet.
+pub fn needs_download(kind: ModelKind, settings: &crate::state::ModelSettings) -> bool {
+    !settings.enabled
+        || crate::models::model_dir(&settings.model_id)
+            .map(|dir| !is_downloaded(kind, &settings.model_id, &dir))
+            .unwrap_or(true)
+}
+
 pub fn is_downloaded(kind: ModelKind, model_id: &str, dir: &Path) -> bool {
     model_file(kind, model_id)
         .map(|f| dir.join(f.file).is_file() && f.extra.iter().all(|(_, name)| dir.join(name).is_file()))
@@ -264,4 +273,18 @@ mod tests {
         let s = DownloadState::Running { kind: ModelKind::Stories, id: "llm-1b".into(), done: 50, total: None };
         assert_eq!(s.fraction(), None);
     }
+}
+
+// ---------- opening Settings at one model ----------
+
+/// When set, the Settings drawer opens by itself, scrolls to this model's
+/// section and highlights it (and its Download button). The drawer clears it
+/// when it closes. Lives here, not in the drawer's file, so any page can
+/// reach it as `crate::downloads::open_settings_at`.
+pub static SETTINGS_FOCUS: GlobalSignal<Option<ModelKind>> = Signal::global(|| None);
+
+/// Open Settings at one model's section, ready to download: for the "Get it"
+/// buttons on Speaking and Books. The drawer switches the model on too.
+pub fn open_settings_at(kind: ModelKind) {
+    *SETTINGS_FOCUS.write() = Some(kind);
 }

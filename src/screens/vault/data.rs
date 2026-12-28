@@ -26,6 +26,8 @@ pub struct Shelf {
     pub complete: bool,
     /// no tier of this theme is open yet
     pub locked: bool,
+    /// the word whose picture stands for the shelf: the first that has one
+    pub picture: Option<String>,
 }
 
 impl Shelf {
@@ -105,9 +107,22 @@ pub fn vault_shelves(conn: &Connection) -> Result<Vec<Shelf>> {
             familiar: shown.familiar,
             complete,
             locked,
+            picture: shelf_picture(conn, &shown.theme_id),
         });
     }
     Ok(shelves)
+}
+
+/// The first word on a theme's shelves that has a picture (its term id).
+fn shelf_picture(conn: &Connection, theme_id: &str) -> Option<String> {
+    let ids: Vec<String> = conn
+        .prepare(
+            "SELECT st.term_id FROM shelf_terms st JOIN shelves s ON s.id = st.shelf_id
+             WHERE s.theme_id = ?1 ORDER BY s.tier LIMIT 60",
+        )
+        .and_then(|mut q| q.query_map(params![theme_id], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    ids.into_iter().find(|id| crate::pictures::has_any(id))
 }
 
 /// A familiar word on its way to mastered, and the coins mastering it pays.

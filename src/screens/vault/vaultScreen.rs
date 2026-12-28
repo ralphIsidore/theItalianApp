@@ -12,6 +12,21 @@ use crate::components::*;
 use crate::shared_data::{Status, TermSummary};
 use crate::store;
 
+/// The first word on a theme's shelves that has a picture (its term id).
+/// Looked up here, so this screen works with any version of data.rs.
+fn shelf_picture(theme_id: &str) -> Option<String> {
+    let ids: Vec<String> = store::read(|conn| {
+        conn.prepare(
+            "SELECT st.term_id FROM shelf_terms st JOIN shelves s ON s.id = st.shelf_id
+             WHERE s.theme_id = ?1 ORDER BY s.tier LIMIT 60",
+        )?
+        .query_map(rusqlite::params![theme_id], |r| r.get(0))?
+        .collect()
+    })
+    .unwrap_or_default();
+    ids.into_iter().find(|id| crate::pictures::has_any(id))
+}
+
 /// Points a term needs on its tier track to count as mastered.
 const TIER_POINTS: f32 = 10.0;
 
@@ -105,15 +120,18 @@ pub fn VaultScreen() -> Element {
                         Pill {
                             label: "",
                             value: coins.to_string(),
-                            icon: rsx! { Coins { class: "size-3.5" } },
+                            icon: rsx! {
+                                Coins { class: "size-3.5" }
+                            },
                             tone: Tone::Gold,
                         }
                     },
                 }
                 div { class: "px-4 pt-4 flex flex-col gap-4",
-                    SearchField {
-                        value: query(),
-                        on_input: move |q| query.set(q),
+                    SearchField { value: query(), on_input: move |q| query.set(q) }
+                    // words your stories brought in, to learn next
+                    if query_text.is_empty() {
+                        crate::vault_news::UpNextCard {}
                     }
                     if query_text.is_empty() && !targets.is_empty() {
                         MasteringList { targets }
@@ -134,8 +152,7 @@ pub fn VaultScreen() -> Element {
                             }
                         }
                     } else if found.is_empty() {
-                        p {
-                            class: format!("text-sm {}", theme.muted()),
+                        p { class: format!("text-sm {}", theme.muted()),
                             {theme.t("No words found")}
                         }
                     } else {
@@ -173,7 +190,9 @@ fn MasteringList(targets: Vec<MasteryTarget>) -> Element {
         section { class: "flex flex-col gap-2",
             div { class: "flex items-baseline justify-between",
                 h2 { class: "text-base font-bold", {theme.t("Mastering")} }
-                span { class: format!("text-xs {}", theme.muted()), {theme.t("Master a word to earn its coins")} }
+                span { class: format!("text-xs {}", theme.muted()),
+                    {theme.t("Master a word to earn its coins")}
+                }
             }
             for target in shown {
                 MasteringRow { key: "{target.term.id}", target }
@@ -197,17 +216,26 @@ fn MasteringRow(target: MasteryTarget) -> Element {
     let level = term.level.clone().unwrap_or_default();
     let points = format!("{} · {}/{}", level, term.points.min(TIER_POINTS).floor(), TIER_POINTS);
     let reward = format!("+{}", target.coins);
+    let thumb = if crate::pictures::has_any(&term.id) {
+        crate::pictures::view(&term.id, "text-xl", "size-10")
+    } else {
+        rsx! {
+            Sprout { class: "size-5" }
+        }
+    };
     rsx! {
         ListRow {
             title: term.text,
             meta: points.trim_start_matches(" · ").to_string(),
-            thumb_icon: rsx! { Sprout { class: "size-5" } },
+            thumb_icon: thumb,
             thumb_tone: Tone::Green,
             trailing: rsx! {
                 Pill {
                     label: "",
                     value: reward,
-                    icon: rsx! { Coins { class: "size-3.5" } },
+                    icon: rsx! {
+                        Coins { class: "size-3.5" }
+                    },
                     tone: Tone::Gold,
                     size: Size::Sm,
                 }
@@ -235,28 +263,40 @@ fn ShelfGrid(shelves: Vec<Shelf>, on_open: EventHandler<(String, String)>) -> El
             let meta = fill2(
                 theme.t("Tier {n} · {m}/{t}"),
                 shelf.tier,
-                shelf.known(),
+                (shelf.familiar + shelf.mastered),
                 shelf.total,
             );
             let id = shelf.shelf_id.clone();
             let name = shelf.name.clone();
+            // the shelf's own picture, or the shelf icon if none of its words has one
+            let icon = match shelf_picture(&shelf.theme_id) {
+                Some(term) => crate::pictures::view(&term, "text-xl", "size-8"),
+                None => rsx! {
+                    Library { class: "size-5" }
+                },
+            };
+            // the shelf style bought in the Market frames each tile
+            let frame = theme.shelf_frame();
             rsx! {
-                Tile {
-                    key: "{i}",
-                    title: name.clone(),
-                    meta,
-                    progress: shelf.progress(),
-                    state,
-                    tone,
-                    icon: rsx! { Library { class: "size-5" } },
-                    onclick: move |_| on_open.call((id.clone(), name.clone())),
+                div { key: "{i}", class: frame,
+                    Tile {
+                        title: name.clone(),
+                        meta,
+                        progress: shelf.progress(),
+                        state,
+                        tone,
+                        icon,
+                        onclick: move |_| on_open.call((id.clone(), name.clone())),
+                    }
                 }
             }
         })
         .collect();
     rsx! {
         div { class: "grid grid-cols-2 gap-3",
-            for tile in tiles { {tile} }
+            for tile in tiles {
+                {tile}
+            }
         }
     }
 }
@@ -283,18 +323,36 @@ fn ShelfView(
         }
         TopTabs {
             tabs: vec![
-                Tab::new("Mastered", || rsx! { Star { class: "size-5" } }),
-                Tab::new("Learning", || rsx! { Sprout { class: "size-5" } }),
-                Tab::new("Locked", || rsx! { Lock { class: "size-5" } }),
+                Tab::new(
+                    "Mastered",
+                    || {
+                        rsx! {
+                            Star { class : "size-5" }
+                        }
+                    },
+                ),
+                Tab::new(
+                    "Learning",
+                    || {
+                        rsx! {
+                            Sprout { class : "size-5" }
+                        }
+                    },
+                ),
+                Tab::new(
+                    "Locked",
+                    || {
+                        rsx! {
+                            Lock { class : "size-5" }
+                        }
+                    },
+                ),
             ],
             active: tab,
         }
         div { class: "px-4 pt-4 flex flex-col gap-2",
             if visible.is_empty() {
-                p {
-                    class: format!("text-sm {}", theme.muted()),
-                    {theme.t("Nothing here yet")}
-                }
+                p { class: format!("text-sm {}", theme.muted()), {theme.t("Nothing here yet")} }
             } else {
                 for term in visible {
                     TermRow { key: "{term.id}", term }
@@ -310,10 +368,23 @@ fn TermRow(term: TermSummary) -> Element {
     let theme = use_theme();
     let kind = theme.t(kind_label(&term.kind));
     let mastered = term.status == Some(Status::Mastered);
-    let (icon, tone) = match term.status {
-        Some(Status::Mastered) => (rsx! { Star { class: "size-5" } }, Tone::Gold),
-        Some(Status::Familiar) => (rsx! { Sprout { class: "size-5" } }, Tone::Green),
-        _ => (rsx! { Lock { class: "size-5" } }, Tone::Neutral),
+    let tone = match term.status {
+        Some(Status::Mastered) => Tone::Gold,
+        Some(Status::Familiar) => Tone::Green,
+        _ => Tone::Neutral,
+    };
+    // the word's picture is the hint to what it means; the status shows in the colour
+    let icon = match (crate::pictures::has_any(&term.id), term.status) {
+        (true, _) => crate::pictures::view(&term.id, "text-xl", "size-10"),
+        (false, Some(Status::Mastered)) => rsx! {
+            Star { class: "size-5" }
+        },
+        (false, Some(Status::Familiar)) => rsx! {
+            Sprout { class: "size-5" }
+        },
+        (false, _) => rsx! {
+            Lock { class: "size-5" }
+        },
     };
     rsx! {
         ListRow {
@@ -325,8 +396,7 @@ fn TermRow(term: TermSummary) -> Element {
                 if mastered {
                     Pill { label: theme.t("Mastered"), tone: Tone::Gold, size: Size::Sm }
                 } else {
-                    div {
-                        class: "w-16",
+                    div { class: "w-16",
                         Progress {
                             value: term.points.min(TIER_POINTS),
                             max: TIER_POINTS,
@@ -346,8 +416,7 @@ fn HelperList(helpers: Vec<TermSummary>) -> Element {
     rsx! {
         div { class: "flex flex-col gap-2",
             h3 { class: "font-bold", {theme.t("Helpers")} }
-            p {
-                class: format!("text-sm {}", theme.muted()),
+            p { class: format!("text-sm {}", theme.muted()),
                 {theme.t("Tiny words you always know. They are never practised.")}
             }
             div { class: "flex flex-wrap gap-2",

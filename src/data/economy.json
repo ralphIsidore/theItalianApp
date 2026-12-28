@@ -107,9 +107,16 @@
         "weight": 20
       }
     ],
-    "everyRounds": 3,
     "perShelfGold": 1,
-    "everyFifthLevel": 1
+    "everyFifthLevel": 1,
+    "earn": {
+      "_note": "After each practice round, a box drops at random (never on a timer). No box within minRoundsBetween rounds of the last one; then the chance starts at baseChance (+greatBonus for a great round, 80% or more) and grows by dryStep each round without one; after pityRounds without one, the next round always gives one. About one box every 4 to 6 rounds.",
+      "minRoundsBetween": 2,
+      "baseChance": 0.12,
+      "greatBonus": 0.15,
+      "dryStep": 0.05,
+      "pityRounds": 10
+    }
   },
   "unlockables": [
     {
@@ -132,6 +139,20 @@
       "price": 150
     },
     {
+      "id": "voice-sara",
+      "category": "voice",
+      "name": "Sara",
+      "price": 250,
+      "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
+    },
+    {
+      "id": "voice-nicola",
+      "category": "voice",
+      "name": "Nicola",
+      "price": 250,
+      "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
+    },
+    {
       "id": "theme-default",
       "category": "theme",
       "name": "Notte",
@@ -149,6 +170,80 @@
       "category": "theme",
       "name": "Terracotta",
       "price": 100
+    },
+    {
+      "id": "theme-venezia",
+      "category": "theme",
+      "name": "Venezia",
+      "price": 100
+    },
+    {
+      "id": "theme-toscana",
+      "category": "theme",
+      "name": "Toscana",
+      "price": 100
+    },
+    {
+      "id": "theme-sicilia",
+      "category": "theme",
+      "name": "Sicilia",
+      "price": 100
+    },
+    {
+      "id": "theme-lavanda",
+      "category": "theme",
+      "name": "Lavanda",
+      "price": 100
+    },
+    {
+      "id": "aura-default",
+      "category": "aura",
+      "name": "Nessuna",
+      "price": 0,
+      "owned_by_default": true
+    },
+    {
+      "id": "aura-azzurra",
+      "category": "aura",
+      "name": "Aura azzurra",
+      "price": 150
+    },
+    {
+      "id": "aura-oro",
+      "category": "aura",
+      "name": "Aura d'oro",
+      "price": 150
+    },
+    {
+      "id": "aura-viola",
+      "category": "aura",
+      "name": "Aura viola",
+      "price": 150
+    },
+    {
+      "id": "shelf-default",
+      "category": "shelf_style",
+      "name": "Classico",
+      "price": 0,
+      "owned_by_default": true
+    },
+    {
+      "id": "shelf-legno",
+      "category": "shelf_style",
+      "name": "Legno",
+      "price": 80
+    },
+    {
+      "id": "shelf-marmo",
+      "category": "shelf_style",
+      "name": "Marmo",
+      "price": 80
+    },
+    {
+      "id": "shelf-veneziana",
+      "category": "shelf_style",
+      "name": "Libreria veneziana",
+      "price": 120
     },
     {
       "id": "pack-job-interview",
@@ -256,5 +351,45 @@
       "min": 80,
       "max": 120
     }
+  },
+  "readingRewards": {
+    "_note": "Coins only for reading aloud to the listener. Random within each range (so it never feels fixed), with a small chance of a lucky multiplier. Higher levels pay more but need better accuracy. Level = the highest level among the words you know. Each sentence pays once; the chapter bonus pays once, when enough sentences passed.",
+    "luckyChance": 0.12,
+    "luckyMultiplier": 3,
+    "byLevel": {
+      "A1": {
+        "passAccuracy": 75,
+        "sentenceMin": 2,
+        "sentenceMax": 6,
+        "chapterShare": 0.5,
+        "chapterMin": 20,
+        "chapterMax": 40
+      },
+      "A2": {
+        "passAccuracy": 80,
+        "sentenceMin": 4,
+        "sentenceMax": 10,
+        "chapterShare": 0.6,
+        "chapterMin": 40,
+        "chapterMax": 80
+      },
+      "B1": {
+        "passAccuracy": 85,
+        "sentenceMin": 8,
+        "sentenceMax": 16,
+        "chapterShare": 0.7,
+        "chapterMin": 80,
+        "chapterMax": 140
+      },
+      "B2": {
+        "passAccuracy": 90,
+        "sentenceMin": 12,
+        "sentenceMax": 24,
+        "chapterShare": 0.8,
+        "chapterMin": 120,
+        "chapterMax": 200
+      }
+    },
+    "paidReads": 2
   }
 }

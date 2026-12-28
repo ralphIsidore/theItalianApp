@@ -9,14 +9,56 @@
 //!
 //! Call `speech::say("la casa")` from a click handler. Never blocks the screen.
 
-/// Speak `text` in Italian. A new call interrupts the one before.
+/// How a narrator voice from the Market sounds: (pitch, speed), 1.0 = normal.
+pub fn voice_style(key: &str) -> (f32, f32) {
+    match key {
+        // Nonna: lower and slower
+        "voice-nonna" => (0.8, 0.85),
+        // Giovane: brighter and a little quicker
+        "voice-giovane" => (1.25, 1.1),
+        // Narratore, the free default
+        _ => (1.0, 1.0),
+    }
+}
+
+/// Stop speaking now (the "Stop" on Listen in the book reader).
+pub fn stop() {
+    crate::narrator::stop();
+    std::thread::spawn(|| {
+        if let Err(e) = platform::stop() {
+            eprintln!("speech: {e}");
+        }
+    });
+}
+
+/// Speak `text` in Italian, in the narrator voice in use (a natural voice
+/// from narrator.rs if one is chosen and downloaded). A new call interrupts
+/// the one before.
 pub fn say(text: &str) {
     let text = text.trim().to_string();
     if text.is_empty() {
         return;
     }
+    let voice = crate::store::read(|c| Ok(crate::screens::market::data::active(c, "voice"))).unwrap_or_default();
+    // a natural voice from the Market (Sara, Nicola): its own model, once
+    // downloaded; until then (or if it fails) the phone's voice speaks
+    if crate::narrator::is_natural(&voice) {
+        if crate::narrator::is_ready(&voice) {
+            crate::narrator::stop();
+            let key = voice.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = crate::narrator::say(&key, &text, 1.0) {
+                    eprintln!("narrator: {e}");
+                    let _ = platform::say(&text, 1.0, 1.0);
+                }
+            });
+            return;
+        }
+        crate::narrator::prepare(&voice);
+    }
+    let (pitch, speed) = voice_style(&voice);
     std::thread::spawn(move || {
-        if let Err(e) = platform::say(&text) {
+        if let Err(e) = platform::say(&text, pitch, speed) {
             eprintln!("speech: {e}");
         }
     });
@@ -32,7 +74,19 @@ mod platform {
     /// One TextToSpeech for the whole app, made on first use.
     static TTS: OnceLock<Mutex<Option<GlobalRef>>> = OnceLock::new();
 
-    pub fn say(text: &str) -> Result<(), String> {
+    /// tts.stop(), if the voice has been started.
+    pub fn stop() -> Result<(), String> {
+        let Some(slot) = TTS.get() else { return Ok(()) };
+        let guard = slot.lock().map_err(|_| "speech is busy".to_string())?;
+        let Some(tts) = guard.as_ref() else { return Ok(()) };
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
+        let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+        env.call_method(tts.as_obj(), "stop", "()I", &[]).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn say(text: &str, pitch: f32, speed: f32) -> Result<(), String> {
         let ctx = ndk_context::android_context();
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
         let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
@@ -64,6 +118,9 @@ mod platform {
             .map_err(|e| e.to_string())?;
         env.call_method(tts.as_obj(), "setLanguage", "(Ljava/util/Locale;)I", &[JValue::Object(&italian)])
             .map_err(|e| format!("no Italian voice: {e}"))?;
+        // the narrator voice in use: tts.setPitch(p), tts.setSpeechRate(s)
+        env.call_method(tts.as_obj(), "setPitch", "(F)I", &[JValue::Float(pitch)]).map_err(|e| e.to_string())?;
+        env.call_method(tts.as_obj(), "setSpeechRate", "(F)I", &[JValue::Float(speed)]).map_err(|e| e.to_string())?;
 
         // tts.speak(text, QUEUE_FLUSH, null, "word")
         let jtext = env.new_string(text).map_err(|e| e.to_string())?;
@@ -81,19 +138,28 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    /// `say` with Alice, the Italian voice macOS ships with.
-    pub fn say(text: &str) -> Result<(), String> {
+    /// `say` with Alice, the Italian voice macOS ships with (speed only:
+    /// `say` can't change pitch).
+    pub fn say(text: &str, _pitch: f32, speed: f32) -> Result<(), String> {
+        let words_per_minute = ((175.0 * speed).round() as u32).to_string();
         std::process::Command::new("say")
-            .args(["-v", "Alice", text])
+            .args(["-v", "Alice", "-r", &words_per_minute, text])
             .status()
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    pub fn stop() -> Result<(), String> {
+        std::process::Command::new("killall").arg("say").status().map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "macos")))]
 mod platform {
-    pub fn say(_text: &str) -> Result<(), String> {
+    pub fn say(_text: &str, _pitch: f32, _speed: f32) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn stop() -> Result<(), String> {
         Ok(())
     }
 }
