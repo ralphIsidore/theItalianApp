@@ -639,8 +639,14 @@
   .h-\[190px\] {
     height: 190px;
   }
+  .h-dvh {
+    height: 100dvh;
+  }
   .h-full {
     height: 100%;
+  }
+  .min-h-0 {
+    min-height: calc(var(--spacing) * 0);
   }
   .min-h-\[3px\] {
     min-height: 3px;
