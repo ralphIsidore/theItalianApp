@@ -153,7 +153,6 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
     let was_right = picked.as_deref() == Some(q.term.id.as_str());
     let instruction = if q.word_first { theme.t("Tap the picture") } else { theme.t("Tap the word") };
     let counter = format!("{}/{}", index() + 1, total);
-    let progress_value = index() as f32 / total as f32;
     let feedback = if was_right { theme.t("Right!") } else { theme.t("Not quite. The answer is highlighted.") };
     let feedback_tone = if was_right { Tone::Green } else { Tone::Coral };
     let next_label = if index() + 1 >= total { theme.t("See results") } else { theme.t("Continue") };
@@ -202,6 +201,7 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
                 }
             }
         }
+        crate::sfx::play(if correct { crate::sfx::Cue::Correct } else { crate::sfx::Cue::Wrong });
         if correct {
             right.set(right() + 1);
             // hear the word as soon as you get it right
@@ -219,7 +219,7 @@ pub fn MatchGame(on_exit: EventHandler<()>) -> Element {
                 on_back: move |_| on_exit.call(()),
             }
             div { class: "px-4 flex flex-col gap-5",
-                Progress { value: progress_value, tone: Tone::Green }
+                super::game_kit::RoundBar { done: index() + answered as usize, total, tone: Tone::Green, xp: xp() }
 
                 div { class: "flex flex-col items-center gap-2 py-4 text-center",
                     if q.word_first {

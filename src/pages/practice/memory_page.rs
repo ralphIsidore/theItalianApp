@@ -108,7 +108,6 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
 
     // ── the table ──
     let counter = format!("{}/{}", found.read().len(), terms.len());
-    let progress_value = found.read().len() as f32 / terms.len() as f32;
     let down = format!("rounded-2xl border h-24 flex items-center justify-center text-2xl font-extrabold {} {} {}", theme.surface(), theme.line(), theme.muted());
     let face = format!("rounded-2xl border-2 h-24 flex items-center justify-center text-center px-1 {} {}", theme.tone(Tone::Blue).soft, theme.tone(Tone::Blue).border);
     let done = format!("rounded-2xl border-2 h-24 flex items-center justify-center text-center px-1 opacity-70 {} {}", theme.tone(Tone::Green).soft, theme.tone(Tone::Green).border);
@@ -184,7 +183,7 @@ pub fn MemoryGame(on_exit: EventHandler<()>) -> Element {
                 on_back: move |_| on_exit.call(()),
             }
             div { class: "px-4 flex flex-col gap-4",
-                Progress { value: progress_value, tone: Tone::Blue }
+                super::game_kit::RoundBar { done: found.read().len(), total: terms.len(), tone: Tone::Blue, xp: xp() }
                 p { class: format!("text-sm text-center {}", theme.muted()), {theme.t("Find each word and its picture")} }
                 div { class: "grid grid-cols-3 gap-2.5",
                     for (i , class , label , pic) in shown {

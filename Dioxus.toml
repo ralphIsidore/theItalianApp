@@ -23,3 +23,15 @@ script = []
 
 [permissions]
 microphone = { description = "Used to check your pronunciation" }
+# your songs (Music section): on Android this is the "Music and audio" permission
+media-library = { description = "Lets you add your own songs" }
+# "Now playing" while a song plays in the background
+notifications = { description = "Shows the song that's playing" }
+# reading your music files (Music section). Android 13+ uses the first,
+# older phones the second.
+[android.permissions]
+"android.permission.READ_MEDIA_AUDIO" = { description = "Lets you add your own songs" }
+"android.permission.READ_EXTERNAL_STORAGE" = { description = "Lets you add your own songs" }
+"android.permission.VIBRATE" = { description = "Buzzes for right answers, coins and level ups" }
+"android.permission.WAKE_LOCK" = { description = "Keeps your song playing with the screen off" }
+"android.permission.READ_MEDIA_VIDEO" = { description = "Lets you add your own videos" }

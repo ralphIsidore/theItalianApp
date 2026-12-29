@@ -5,8 +5,12 @@
 //! word turns familiar. A toast says so the moment the story is ready, and the
 //! "story ready" card on Books names the new words too.
 //!
-//! Kept in the meta table: `vault_up_next` (JSON list of term ids) and
-//! `vault_last_story` (JSON: the latest story's new words and sentence count).
+//! The list stays small on purpose: at most 10 words at a time, and at most
+//! 10 new ones a day. Everything else waits out of sight and moves in as you
+//! learn, so the Vault never piles up.
+//!
+//! Kept in the meta table: `vault_up_next` (the shown list), `vault_waiting`
+//! (the queue), `vault_promoted` (today's count) and `vault_last_story`.
 
 use dioxus::prelude::*;
 use rusqlite::{params, Connection, OptionalExtension, Result, Transaction};
@@ -15,8 +19,12 @@ use crate::components::*;
 use crate::models::{use_story_writer, StoryJob};
 use crate::store;
 
-/// Most words kept in the "up next" list.
-const UP_NEXT_MAX: usize = 30;
+/// Most words on the "Up next" list at once, so it always looks finishable.
+const SHOWN_MAX: usize = 10;
+/// Most new words that join the list in one day.
+const DAILY_NEW: usize = 10;
+/// Most words waiting behind the list (oldest dropped after that).
+const WAITING_MAX: usize = 300;
 /// How long the toast stays up.
 const TOAST_SECONDS: u64 = 6;
 
@@ -63,14 +71,7 @@ pub fn record_story(tx: &Transaction, book_id: &str, body: &str) -> Result<Story
         .query_map(params![book_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_>>()?;
 
-    let mut list: Vec<String> = fresh.iter().map(|(id, _)| id.clone()).collect();
-    for id in ids_from(meta_get(tx, "vault_up_next")?) {
-        if !list.contains(&id) {
-            list.push(id);
-        }
-    }
-    list.truncate(UP_NEXT_MAX);
-    meta_set(tx, "vault_up_next", &serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))?;
+    add_up_next(tx, &fresh.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?;
 
     let news = StoryNews {
         new_words: fresh.into_iter().map(|(_, text)| text).collect(),
@@ -79,6 +80,77 @@ pub fn record_story(tx: &Transaction, book_id: &str, body: &str) -> Result<Story
     let saved = serde_json::json!({ "book": book_id, "words": news.new_words, "sentences": news.sentences });
     meta_set(tx, "vault_last_story", &serde_json::to_string(&saved).unwrap_or_default())?;
     Ok(news)
+}
+
+/// New words from a story or song: they wait out of sight, and join the
+/// visible "Up next" list a few at a time (see `promote`). No repeats.
+pub fn add_up_next(tx: &Transaction, ids: &[String]) -> Result<()> {
+    let shown = ids_from(meta_get(tx, "vault_up_next")?);
+    let mut waiting = ids_from(meta_get(tx, "vault_waiting")?);
+    for id in ids {
+        if !waiting.contains(id) && !shown.contains(id) {
+            waiting.push(id.clone());
+        }
+    }
+    let extra = waiting.len().saturating_sub(WAITING_MAX);
+    waiting.drain(..extra);
+    meta_set(tx, "vault_waiting", &serde_json::to_string(&waiting).unwrap_or_else(|_| "[]".into()))?;
+    promote(tx).map(|_| ())
+}
+
+/// Take words back out of "Up next" and the waiting list (a removed song's
+/// words). Words you've started learning aren't in either list, so they stay.
+pub fn forget_up_next(tx: &Transaction, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    for key in ["vault_up_next", "vault_waiting"] {
+        let kept: Vec<String> = ids_from(meta_get(tx, key)?).into_iter().filter(|id| !ids.contains(id)).collect();
+        meta_set(tx, key, &serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into()))?;
+    }
+    // the freed room fills from the queue as usual
+    promote(tx).map(|_| ())
+}
+
+fn is_locked(conn: &Connection, id: &str) -> Result<bool> {
+    let status: Option<String> =
+        conn.query_row("SELECT status FROM term_progress WHERE term_id = ?1", params![id], |r| r.get(0)).optional()?;
+    Ok(status.as_deref().unwrap_or("locked") == "locked")
+}
+
+/// Keep "Up next" small: learned words leave it, and waiting words move in
+/// while it has room (at most `SHOWN_MAX`) and today's allowance lasts (at
+/// most `DAILY_NEW` a day). Returns how many are still waiting.
+pub fn promote(tx: &Transaction) -> Result<usize> {
+    let today: String = tx.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
+    let mut shown: Vec<String> = Vec::new();
+    for id in ids_from(meta_get(tx, "vault_up_next")?) {
+        if is_locked(tx, &id)? {
+            shown.push(id);
+        }
+    }
+    let mut waiting = ids_from(meta_get(tx, "vault_waiting")?);
+    // an older, longer list: the extras go back to the front of the queue
+    if shown.len() > SHOWN_MAX {
+        let extra: Vec<String> = shown.split_off(SHOWN_MAX);
+        waiting.splice(0..0, extra);
+    }
+    let promoted_today = match meta_get(tx, "vault_promoted")? {
+        Some(v) if v.starts_with(&today) => v.split('|').nth(1).and_then(|n| n.parse().ok()).unwrap_or(0usize),
+        _ => 0,
+    };
+    let mut added = 0;
+    while shown.len() < SHOWN_MAX && promoted_today + added < DAILY_NEW && !waiting.is_empty() {
+        let id = waiting.remove(0);
+        if is_locked(tx, &id)? && !shown.contains(&id) {
+            shown.push(id);
+            added += 1;
+        }
+    }
+    meta_set(tx, "vault_up_next", &serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into()))?;
+    meta_set(tx, "vault_waiting", &serde_json::to_string(&waiting).unwrap_or_else(|_| "[]".into()))?;
+    meta_set(tx, "vault_promoted", &format!("{today}|{}", promoted_today + added))?;
+    Ok(waiting.len())
 }
 
 /// What the latest story added, if it was `book_id`.
@@ -190,18 +262,26 @@ pub fn VaultToast() -> Element {
 #[component]
 pub fn UpNextCard() -> Element {
     let theme = use_theme();
+    // tidy the list first: learned words out, a few waiting ones in
+    let waiting = store::write(promote).unwrap_or(0);
     let words: Vec<(String, String)> = store::read(up_next).unwrap_or_default();
     if words.is_empty() {
         return rsx! {};
     }
     let count = words.len();
-    let subtitle = theme.t("{n} words from your stories to learn next.").replace("{n}", &count.to_string());
+    let subtitle = if waiting > 0 {
+        theme
+            .t("{n} words to learn next. More come in as you learn these.")
+            .replace("{n}", &count.to_string())
+    } else {
+        theme.t("{n} words from your stories and songs to learn next.").replace("{n}", &count.to_string())
+    };
     rsx! {
         Card {
             tone: Tone::Blue,
             variant: CardVariant::Tinted,
             kicker: theme.t("Up next"),
-            title: theme.t("New from your stories"),
+            title: theme.t("New from your stories and songs"),
             subtitle,
             div { class: "flex flex-wrap gap-2 pt-3",
                 for (id , text) in words {

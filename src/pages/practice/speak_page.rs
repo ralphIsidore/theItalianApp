@@ -124,7 +124,8 @@ pub fn PracticeSpeak() -> Element {
             RoundReward {
                 game: theme.t("Speaking"),
                 score: line,
-                great: greens() as usize * 5 >= list.len() * 4,
+                // 90% or more green: a great round (coins are likelier)
+                great: greens() as usize * 10 >= list.len() * 9,
                 coins: coins(),
                 xp: xp(),
                 words: moved(),
@@ -224,6 +225,11 @@ pub fn PracticeSpeak() -> Element {
                             if result.verdict == Verdict::Green {
                                 greens.set(greens() + 1);
                             }
+                            crate::sfx::play(match result.verdict {
+                                Verdict::Green => crate::sfx::Cue::Correct,
+                                Verdict::Yellow => crate::sfx::Cue::Tap,
+                                Verdict::Red => crate::sfx::Cue::Wrong,
+                            });
                             tries.set(tries() + 1);
                             // open the first word that needs work
                             picked.set(result.words.iter().position(|w| w.verdict != Verdict::Green));
@@ -434,7 +440,7 @@ pub fn PracticeSpeak() -> Element {
         div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
             ScreenHeader { title: theme.t("Speaking"), kicker, size: Size::Sm }
             div { class: "px-4 flex flex-col gap-5",
-                Progress { value: index() as f32, max: list.len() as f32, tone: Tone::Green }
+                super::game_kit::RoundBar { done: index() + scored().is_some() as usize, total: list.len(), tone: Tone::Green, xp: xp() }
 
                 if let Some(line) = status_line {
                     Card { title: line }

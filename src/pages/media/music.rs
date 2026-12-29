@@ -1,235 +1,759 @@
+//! Music: your own songs, with lyrics that follow the song.
+//!
+//! * Library: everything you've added, searchable, by artist.
+//! * Add music: finds the folders on the phone that hold music (Music,
+//!   Download, …); add a whole folder with one tap. Songs stay where they are.
+//! * Player: full screen, lyrics in the middle; the line being sung lights up
+//!   and stays centred, and tapping a line jumps there. Lyrics come from the
+//!   song's own files or LRCLIB (see songs.rs); plain lyrics can be timed by
+//!   tapping along, and any lyrics can be pasted in.
+//!
+//! The audio plays through Android's own player (music_player.rs), so it keeps
+//! going in the background: leave this page, switch apps or turn the screen
+//! off. A small bar above the bottom menu shows what's playing.
+
 use dioxus::prelude::*;
-use icons::{Music, Pause, Play};
+use icons::{ChevronLeft, FileText, FolderPlus, Music, Pause, Play, Plus, RotateCcw, RotateCw, Trash2};
 
-use crate::pages::media::fmt_size;
+use crate::components::*;
+use crate::permissions;
+use crate::songs::{self, FoundFolder, Line, Lyrics, Song};
 
-// use crate::components::fmt_size; // media::fmt_size
-use crate::state::*; // Language, MediaKind, use_media_library, use_settings
-use super::TILE_COLORS;
-
-/// One song in the mock list.
-#[derive(Clone, Copy)]
-struct Song {
-    title: &'static str,
-    artist: &'static str,
-    /// percent of the lyrics the learner knows
-    known: u8,
-    /// tile colour in the list (and in the now playing card)
-    color: &'static str,
-    /// `[dim line, main line, dim line]` shown in the lyrics block
-    lyrics: [&'static str; 3],
-    /// words highlighted in green on the main line
-    highlights: &'static [&'static str],
+fn load_library() -> Vec<Song> {
+    crate::store::read(songs::library).unwrap_or_default()
 }
 
-const SONGS: &[Song] = &[
-    Song {
-        title: "Canzone del mare",
-        artist: "[Artist]",
-        known: 78,
-        color: "#f0836a",
-        lyrics: [
-            "Sotto il cielo di settembre",
-            "Cammino piano verso il mare, aspetto te",
-            "e la luna resta qui",
-        ],
-        highlights: &["piano", "mare"],
-    },
-    Song {
-        title: "Notte d'estate",
-        artist: "[Artist]",
-        known: 61,
-        color: "#6f5fae",
-        lyrics: [
-            "La città dorme piano",
-            "e io resto a guardare il cielo",
-            "ad aspettare il sole",
-        ],
-        highlights: &["guardare"],
-    },
-    Song {
-        title: "Sotto il cielo",
-        artist: "[Artist]",
-        known: 85,
-        color: "#417f99",
-        lyrics: [
-            "Sotto il cielo di luglio",
-            "balliamo senza fine, tu e io",
-            "con il vento nei capelli",
-        ],
-        highlights: &["balliamo"],
-    },
-    Song {
-        title: "La strada di casa",
-        artist: "[Artist]",
-        known: 49,
-        color: "#71904f",
-        lyrics: [
-            "Torno lungo la strada di casa",
-            "con il cuore pieno di te",
-            "e il mare che mi chiama",
-        ],
-        highlights: &["strada"],
-    },
-];
+fn clock(sec: f64) -> String {
+    let s = sec.max(0.0) as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
 
-/// One word of the main lyric line, highlighted if it is in `highlights`.
-/// Adjacent words get an explicit leading space — Dioxus renders sibling
-/// elements flush, so the space has to travel with the word.
-fn word(w: &str, first: bool, highlights: &[&str]) -> Element {
-    let bare: String = w.chars().filter(|c| c.is_alphanumeric()).collect();
-    let text = if first {
-        w.to_string()
-    } else {
-        format!(" {w}")
-    };
-    if highlights.iter().any(|h| h.eq_ignore_ascii_case(&bare)) {
-        rsx! {
-            span { class: "hl", "{text}" }
+/// Run `work` on a thread and hand its result to `done` on the UI side.
+fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, mut done: impl FnMut(T) + 'static) {
+    let (tx, mut rx) = futures_channel::mpsc::unbounded::<T>();
+    std::thread::spawn(move || {
+        let _ = tx.unbounded_send(work());
+    });
+    spawn(async move {
+        use futures_util::StreamExt;
+        if let Some(v) = rx.next().await {
+            done(v);
         }
-    } else {
-        rsx! { "{text}" }
-    }
+    });
 }
 
 #[component]
 pub fn Musicpage() -> Element {
-    let mut now_playing = use_signal(|| 0);
-    let mut is_playing = use_signal(|| true); // the mockup shows the song playing
-    let mut sub = use_signal(|| 0); // 0 = all songs, 1 = playlists
-    let progress = use_signal(|| 35u8); // percent, static for now
+    let theme = use_theme();
+    let mut library = use_signal(load_library);
+    let mut adding = use_signal(|| false);
+    // a song removed from the player (or stopped): refresh the list
+    use_effect(move || {
+        let _ = crate::music_player::NOW();
+        library.set(load_library());
+    });
+    let mut query = use_signal(String::new);
+    // My music | Made for you (song_maker.rs)
+    let mut made_tab = use_signal(|| false);
 
-    let s = use_settings()();
-    let library = use_media_library();
-    let song = SONGS[now_playing()];
-    let added = library().items(MediaKind::Song).to_vec();
-
-    let (known_word, all_songs, playlists, now_playing_label, sing_it, empty, added_word) =
-        match s.language {
-            Language::English => (
-                "known",
-                "All songs",
-                "Playlists",
-                "Now playing",
-                "Sing it",
-                "No playlists yet",
-                "Added",
-            ),
-            Language::Italian => (
-                "conosciuto",
-                "Tutte le canzoni",
-                "Playlist",
-                "In riproduzione",
-                "Cantala",
-                "Nessuna playlist ancora",
-                "Aggiunta",
-            ),
+    if adding() {
+        return rsx! {
+            AddMusic {
+                on_close: move |_| {
+                    library.set(load_library());
+                    adding.set(false);
+                },
+            }
         };
+    }
 
-    let progress_style = format!("width: {progress}%");
+    let all = library();
+    let q = query().to_lowercase();
+    let shown: Vec<Song> = all
+        .iter()
+        .filter(|s| {
+            q.is_empty()
+                || s.title.to_lowercase().contains(&q)
+                || s.artist.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                || s.folder_name.to_lowercase().contains(&q)
+        })
+        .cloned()
+        .collect();
+    let count_line = theme.t("{n} songs").replace("{n}", &all.len().to_string());
+    let hold_hint = theme.t("Hold a song to remove it");
+    let on_class = "flex-1 py-2 rounded-xl text-sm font-bold bg-pink-500 text-white";
+    let off_class = format!("flex-1 py-2 rounded-xl text-sm font-semibold {}", theme.muted());
+    let (mine_class, made_class) = if made_tab() { (off_class.clone(), on_class.to_string()) } else { (on_class.to_string(), off_class.clone()) };
+    let switcher = rsx! {
+        div { class: format!("flex gap-1 p-1 rounded-2xl {}", theme.surface()),
+            button { class: mine_class, onclick: move |_| made_tab.set(false), {theme.t("My music")} }
+            button { class: made_class, onclick: move |_| made_tab.set(true), {theme.t("Made for you")} }
+        }
+    };
+
+    if made_tab() {
+        return rsx! {
+            div { class: "flex flex-col gap-4",
+                {switcher}
+                crate::song_maker::MadeForYou {}
+            }
+        };
+    }
 
     rsx! {
-        // now playing card
-        div { class: "media-card",
-            div { class: "media-card-top",
-                div { class: "media-tile",
-                    Music { class: "size-5" }
+        div { class: format!("flex flex-col gap-4 {}", theme.text()),
+            {switcher}
+            if all.is_empty() {
+                Card {
+                    tone: Tone::Pink,
+                    icon: rsx! { Music { class: "size-5" } },
+                    title: theme.t("Add your music"),
+                    subtitle: theme.t("Add songs or whole folders from your phone. While a song plays, its lyrics follow along."),
+                    action_label: theme.t("Add music"),
+                    on_action: move |_| adding.set(true),
                 }
-                div {
-                    p { class: "media-eyebrow", "{now_playing_label}" }
-                    p { class: "media-song", "{song.title}" }
-                    p { class: "media-meta", "{song.artist} · {song.known}% {known_word}" }
-                }
-            }
-
-            div { class: "media-lyrics",
-                p { class: "dim", "{song.lyrics[0]}" }
-                p { class: "main",
-                    {
-                        song.lyrics[1]
-                            .split(' ')
-                            .enumerate()
-                            .map(|(wi, w)| word(w, wi == 0, song.highlights))
+            } else {
+                div { class: "flex items-center gap-2",
+                    input {
+                        class: format!("flex-1 rounded-xl border px-3 py-2 text-sm bg-transparent {}", theme.line()),
+                        placeholder: theme.t("Search songs, artists, folders"),
+                        value: "{query}",
+                        oninput: move |e| query.set(e.value()),
+                    }
+                    Button {
+                        label: theme.t("Add"),
+                        icon: rsx! { Plus { class: "size-4" } },
+                        tone: Tone::Pink,
+                        size: Size::Sm,
+                        onclick: move |_| adding.set(true),
                     }
                 }
-                p { class: "dim", "{song.lyrics[2]}" }
-            }
-
-            div { class: "media-player",
-                button {
-                    class: "media-pause",
-                    onclick: move |_| is_playing.set(!is_playing()),
-                    if is_playing() {
-                        Pause { class: "size-5" }
-                    } else {
-                        Play { class: "size-5" }
-                    }
-                }
-                div { class: "media-progress",
-                    i { style: "{progress_style}" }
-                }
-                button {
-                    class: "media-sing",
-                    // TODO: hand the song over to the Sing practice page
-                    onclick: move |_| {},
-                    "{sing_it}"
-                }
-            }
-        }
-
-        // all songs / playlists sub-tabs
-        div { class: "media-subtabs",
-            button { class: if sub() == 0 { "on" } else { "" }, onclick: move |_| sub.set(0),
-                "{all_songs} {SONGS.len() + added.len()}"
-            }
-            button { class: if sub() == 1 { "on" } else { "" }, onclick: move |_| sub.set(1), "{playlists} 0" }
-        }
-
-        if sub() == 0 {
-            div { class: "media-list",
-                for (i , song) in SONGS.iter().enumerate() {
-                    button {
-                        class: "media-row",
-                        onclick: move |_| {
-                            now_playing.set(i);
-                            is_playing.set(true);
-                        },
-                        div {
-                            class: "media-row-tile",
-                            style: "background: {song.color}",
-                            Music { class: "size-5" }
+                p { class: format!("text-xs {}", theme.muted()), "{count_line} · {hold_hint}" }
+                div { class: "flex flex-col gap-1",
+                    for song in shown {
+                        SongRow {
+                            key: "{song.id}",
+                            song: song.clone(),
+                            on_play: move |s: Song| crate::music_player::play(s),
+                            on_removed: move |_| library.set(load_library()),
                         }
-                        div { class: "media-row-main",
-                            p { class: "media-row-title", "{song.title}" }
-                            p { class: "media-row-meta",
-                                "{song.artist} · {song.known}% {known_word}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Hold a song for about half a second to remove it.
+const HOLD_MS: u128 = 500;
+
+#[component]
+fn SongRow(song: Song, on_play: EventHandler<Song>, on_removed: EventHandler<()>) -> Element {
+    let theme = use_theme();
+    let mut pressed_at = use_signal(|| None::<std::time::Instant>);
+    let mut was_held = use_signal(|| false);
+    let mut asking = use_signal(|| false);
+    let remove_id = song.id.clone();
+    let ask_title = song.title.clone();
+    let by = match (&song.artist, song.duration_sec) {
+        (Some(a), Some(d)) => format!("{a} · {}", clock(d)),
+        (Some(a), None) => a.clone(),
+        (None, Some(d)) => format!("{} · {}", song.folder_name, clock(d)),
+        (None, None) => song.folder_name.clone(),
+    };
+    let lyrics_mark = song.has_lyrics;
+    let title = song.title.clone();
+    if asking() {
+        let question = theme.t("Remove \"{title}\"? Its new words leave the Vault too. The file stays on your phone.").replace("{title}", &ask_title);
+        return rsx! {
+            div { class: format!("w-full flex flex-col gap-2 rounded-2xl px-3 py-3 border border-red-500/60 {}", theme.surface()),
+                p { class: "text-sm", "{question}" }
+                div { class: "flex gap-2 justify-end",
+                    Button {
+                        label: theme.t("Keep it"),
+                        size: Size::Sm,
+                        onclick: move |_| asking.set(false),
+                    }
+                    button {
+                        class: "flex items-center gap-1 px-3 py-1.5 rounded-xl text-sm font-semibold bg-red-600 text-white",
+                        onclick: move |_| {
+                            crate::music_player::forget(&remove_id);
+                            songs::remove(&remove_id);
+                            crate::sfx::play(crate::sfx::Cue::Tap);
+                            asking.set(false);
+                            on_removed.call(());
+                        },
+                        Trash2 { class: "size-4" }
+                        {theme.t("Remove")}
+                    }
+                }
+            }
+        };
+    }
+
+    rsx! {
+        button {
+            class: format!("w-full flex items-center gap-3 rounded-2xl px-3 py-2 text-left select-none {}", theme.surface()),
+            // a short tap plays; holding asks to remove
+            onpointerdown: move |_| {
+                pressed_at.set(Some(std::time::Instant::now()));
+                was_held.set(false);
+            },
+            onpointerup: move |_| {
+                was_held.set(pressed_at().map(|t| t.elapsed().as_millis() >= HOLD_MS).unwrap_or(false));
+                pressed_at.set(None);
+            },
+            // a scroll that started on the row isn't a hold
+            onpointercancel: move |_| {
+                pressed_at.set(None);
+                was_held.set(false);
+            },
+            oncontextmenu: move |e| {
+                // Android's own long-press
+                e.prevent_default();
+                pressed_at.set(None);
+                was_held.set(false);
+                crate::sfx::play(crate::sfx::Cue::Tap);
+                asking.set(true);
+            },
+            onclick: move |_| {
+                let held = was_held();
+                was_held.set(false);
+                if asking() {
+                    // already asking
+                } else if held {
+                    crate::sfx::play(crate::sfx::Cue::Tap);
+                    asking.set(true);
+                } else {
+                    on_play.call(song.clone());
+                }
+            },
+            span { class: format!("size-10 rounded-xl flex items-center justify-center {}", theme.tone(Tone::Pink).soft),
+                Music { class: "size-5" }
+            }
+            span { class: "flex-1 min-w-0 flex flex-col",
+                span { class: "font-semibold truncate", "{title}" }
+                span { class: format!("text-xs truncate {}", theme.muted()), "{by}" }
+            }
+            if lyrics_mark {
+                FileText { class: format!("size-4 {}", theme.muted()) }
+            }
+        }
+    }
+}
+
+// ---------- adding music ----------
+
+#[component]
+fn AddMusic(on_close: EventHandler<()>) -> Element {
+    let theme = use_theme();
+    let mut allowed = use_signal(permissions::audio_allowed);
+    let mut asked = use_signal(|| false);
+    let mut folders = use_signal(|| None::<Vec<FoundFolder>>);
+    let mut busy = use_signal(|| None::<String>);
+    let mut note = use_signal(|| None::<String>);
+
+    // check again every second while asking (coming back from Settings)
+    use_hook(move || {
+        let (tx, mut rx) = futures_channel::mpsc::unbounded::<bool>();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if tx.unbounded_send(permissions::audio_allowed()).is_err() {
+                break;
+            }
+        });
+        spawn(async move {
+            use futures_util::StreamExt;
+            while let Some(now) = rx.next().await {
+                if now != *allowed.peek() {
+                    allowed.set(now);
+                }
+            }
+        });
+    });
+
+    // once allowed: look for music folders
+    use_effect(move || {
+        if allowed() && folders.peek().is_none() && busy.peek().is_none() {
+            busy.set(Some(theme.t("Looking for music on your phone…").to_string()));
+            in_background(songs::scan_folders, move |found| {
+                folders.set(Some(found));
+                busy.set(None);
+            });
+        }
+    });
+
+    let mut add = move |folder: FoundFolder| {
+        busy.set(Some(theme.t("Adding {f}…").replace("{f}", &folder.name())));
+        let path = folder.path.clone();
+        in_background(
+            move || songs::add_folder(&path),
+            move |n| {
+                note.set(Some(theme.t("Added {n} songs.").replace("{n}", &n.to_string())));
+                busy.set(None);
+                folders.set(None); // scan again, to update the counts
+            },
+        );
+    };
+    let list = folders().unwrap_or_default();
+    let all_folders = list.clone();
+    let add_all = move |_: MouseEvent| {
+        busy.set(Some(theme.t("Adding all your music…").to_string()));
+        let paths: Vec<std::path::PathBuf> = all_folders.iter().map(|f| f.path.clone()).collect();
+        in_background(
+            move || paths.iter().map(|p| songs::add_folder(p)).sum::<u32>(),
+            move |n| {
+                note.set(Some(theme.t("Added {n} songs.").replace("{n}", &n.to_string())));
+                busy.set(None);
+                folders.set(None);
+            },
+        );
+    };
+    let ask = move |_: MouseEvent| {
+        let result = if asked() { permissions::open_app_settings() } else { permissions::ask_for_audio() };
+        asked.set(true);
+        if result.is_err() {
+            let _ = permissions::open_app_settings();
+        }
+    };
+    let none_found = folders().is_some_and(|f| f.is_empty());
+
+    rsx! {
+        div { class: format!("flex flex-col gap-4 {}", theme.text()),
+            div { class: "flex items-center gap-2",
+                button { class: "p-1", onclick: move |_| on_close.call(()), ChevronLeft { class: "size-6" } }
+                h2 { class: "text-xl font-bold flex-1", {theme.t("Add music")} }
+            }
+            if !allowed() {
+                Card {
+                    tone: Tone::Pink,
+                    icon: rsx! { Music { class: "size-5" } },
+                    title: theme.t("Let the app see your music"),
+                    subtitle: if asked() { theme.t("No pop-up? Open app settings, tap Permissions, then Music and audio, and choose Allow.") } else { theme.t("The app only reads your songs. Nothing leaves your phone.") },
+                    div { class: "flex flex-col gap-2 pt-3",
+                        Button { label: theme.t("Allow music"), tone: Tone::Green, full_width: true, onclick: ask }
+                        Button {
+                            label: theme.t("Open app settings"),
+                            variant: ButtonVariant::Outline,
+                            tone: Tone::Blue,
+                            full_width: true,
+                            onclick: move |_| {
+                                let _ = permissions::open_app_settings();
+                            },
+                        }
+                    }
+                }
+            }
+            if let Some(line) = busy() {
+                p { class: format!("text-sm animate-pulse {}", theme.muted()), "{line}" }
+            }
+            if let Some(n) = note() {
+                p { class: format!("text-sm font-semibold {}", theme.tone(Tone::Green).fg), "{n}" }
+            }
+            if none_found {
+                Card {
+                    title: theme.t("No music found"),
+                    subtitle: theme.t("Put songs in your phone's Music or Download folder, then come back."),
+                }
+            }
+            if list.len() > 1 && busy().is_none() {
+                Button {
+                    label: theme.t("Add all"),
+                    icon: rsx! { FolderPlus { class: "size-4" } },
+                    tone: Tone::Pink,
+                    full_width: true,
+                    onclick: add_all,
+                }
+            }
+            for folder in list {
+                FolderRow {
+                    key: "{folder.path.display()}",
+                    folder: folder.clone(),
+                    disabled: busy().is_some(),
+                    on_add: move |f: FoundFolder| add(f),
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn FolderRow(folder: FoundFolder, disabled: bool, on_add: EventHandler<FoundFolder>) -> Element {
+    let theme = use_theme();
+    let name = folder.name();
+    let where_line = folder.path.display().to_string();
+    let count = if folder.added >= folder.songs {
+        theme.t("{n} songs · all added").replace("{n}", &folder.songs.to_string())
+    } else if folder.added > 0 {
+        theme.t("{n} songs · {a} added").replace("{n}", &folder.songs.to_string()).replace("{a}", &folder.added.to_string())
+    } else {
+        theme.t("{n} songs").replace("{n}", &folder.songs.to_string())
+    };
+    let done = folder.added >= folder.songs;
+    rsx! {
+        div { class: format!("flex items-center gap-3 rounded-2xl px-3 py-2 {}", theme.surface()),
+            span { class: "flex-1 min-w-0 flex flex-col",
+                span { class: "font-semibold truncate", "{name}" }
+                span { class: format!("text-xs truncate {}", theme.muted()), "{count}" }
+                span { class: format!("text-[10px] truncate {}", theme.muted()), "{where_line}" }
+            }
+            if !done {
+                Button {
+                    label: theme.t("Add"),
+                    tone: Tone::Pink,
+                    size: Size::Sm,
+                    disabled,
+                    onclick: move |_| on_add.call(folder.clone()),
+                }
+            }
+        }
+    }
+}
+
+// ---------- the player ----------
+
+/// Where the lyrics stand.
+#[derive(Clone, PartialEq)]
+enum LyricsState {
+    Looking,
+    Found(Lyrics),
+    None,
+}
+
+fn js(code: String) {
+    let _ = document::eval(&code);
+}
+
+/// The full-screen player, over any screen (opened from music_player's bar).
+#[component]
+pub fn SongPlayer(song: Song) -> Element {
+    use crate::music_player as player;
+    let theme = use_theme();
+    let state = player::STATE();
+    let now = state.position;
+    let length = if state.length > 0.0 { state.length } else { song.duration_sec.unwrap_or(0.0) };
+    let paused = !state.playing;
+    let mut lyrics = use_signal(|| LyricsState::Looking);
+    // timing plain lyrics by tapping: the next line to time
+    let mut syncing = use_signal(|| None::<usize>);
+    let mut pasting = use_signal(|| false);
+    let mut paste_text = use_signal(String::new);
+    let mut confirm_remove = use_signal(|| false);
+    // the song's words reach the Vault only if you ask
+    let count_id = song.id.clone();
+    let mut new_count = use_signal(|| 0u32);
+    let mut learn_note = use_signal(|| None::<String>);
+    // a few emoji under each line: the idea, without English
+    let mut hints = use_signal(Vec::<String>::new);
+    let mut hints_on = use_signal(|| true);
+    use_effect(move || {
+        if let LyricsState::Found(l) = &*lyrics.read() {
+            new_count.set(songs::new_word_count(&count_id));
+            let texts: Vec<String> = l.lines.iter().map(|x| x.text.clone()).collect();
+            hints.set(songs::line_pictures(&texts));
+        }
+    });
+
+    // the lyrics: saved ones, else the song's files or LRCLIB
+    // (MusicDock keys this player by song, so a new song looks again)
+    let lyrics_for = song.clone();
+    use_hook(move || {
+        match songs::load_lyrics(&lyrics_for.id) {
+            Some(l) => lyrics.set(LyricsState::Found(l)),
+            None => {
+                let s = lyrics_for.clone();
+                in_background(
+                    move || songs::find_lyrics(&s),
+                    move |found: Option<Lyrics>| lyrics.set(found.map(LyricsState::Found).unwrap_or(LyricsState::None)),
+                );
+            }
+        }
+    });
+
+    let ms = (now * 1000.0) as u32;
+    let current_lyrics = match lyrics() {
+        LyricsState::Found(l) => Some(l),
+        _ => None,
+    };
+    let active = current_lyrics.as_ref().and_then(|l| if l.synced() { l.line_at(ms) } else { None });
+
+    // keep the line being sung in the middle
+    use_effect(move || {
+        let ms = (player::STATE().position * 1000.0) as u32;
+        let active_now = match &*lyrics.read() {
+            LyricsState::Found(l) if l.synced() => l.line_at(ms),
+            _ => None,
+        };
+        if let Some(i) = active_now {
+            js(format!("document.getElementById('lyric-{i}')?.scrollIntoView({{ behavior: 'smooth', block: 'center' }})"));
+        }
+    });
+
+    let title = song.title.clone();
+    let artist = song.artist.clone().unwrap_or_else(|| song.folder_name.clone());
+    let progress = if length > 0.0 { (now / length * 1000.0) as i64 } else { 0 };
+    let time_line = format!("{} / {}", clock(now), clock(length));
+    let play_icon = if paused { rsx! { Play { class: "size-7" } } } else { rsx! { Pause { class: "size-7" } } };
+    // back: the music keeps playing, in the small bar
+    let close = move |_: MouseEvent| player::hide();
+    let remove_id = song.id.clone();
+
+    // lines to show, with their classes
+    let hint_list = hints();
+    let show_hints = hints_on();
+    let lines: Vec<(usize, String, String, Option<u32>, String, String)> = current_lyrics
+        .as_ref()
+        .map(|l| {
+            l.lines
+                .iter()
+                .enumerate()
+                .map(|(i, line): (usize, &Line)| {
+                    let class = match active {
+                        Some(a) if a == i => format!("text-2xl font-extrabold transition-all {}", theme.text()),
+                        Some(a) if i < a => format!("text-lg font-semibold opacity-40 transition-all {}", theme.text()),
+                        _ => format!("text-lg font-semibold opacity-60 transition-all {}", theme.text()),
+                    };
+                    let text = if line.text.is_empty() { "♪".to_string() } else { line.text.clone() };
+                    let hint = if show_hints { hint_list.get(i).cloned().unwrap_or_default() } else { String::new() };
+                    let hint_class = match active {
+                        Some(a) if a == i => "text-2xl tracking-widest transition-all",
+                        _ => "text-base tracking-widest opacity-60 transition-all",
+                    }
+                    .to_string();
+                    (i, text, class, line.ms, hint, hint_class)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let is_plain = current_lyrics.as_ref().is_some_and(|l| !l.synced());
+    let source_line = current_lyrics.as_ref().map(|l| match l.source.as_str() {
+        "lrclib" => theme.t("Lyrics: LRCLIB").to_string(),
+        "file" | "tags" => theme.t("Lyrics: from the song file").to_string(),
+        "tapped" => theme.t("Lyrics: timed by you").to_string(),
+        _ => theme.t("Lyrics: added by you").to_string(),
+    });
+
+    // tap-to-time: give the next line the current time
+    let sync_id = song.id.clone();
+    let tap = move |_: MouseEvent| {
+        let Some(next) = syncing() else { return };
+        let LyricsState::Found(mut l) = lyrics() else { return };
+        if let Some(line) = l.lines.get_mut(next) {
+            line.ms = Some((player::STATE.peek().position * 1000.0) as u32);
+        }
+        if next + 1 >= l.lines.len() {
+            l.source = "tapped".into();
+            let _ = songs::save_lyrics(&sync_id, &l);
+            syncing.set(None);
+        } else {
+            syncing.set(Some(next + 1));
+        }
+        lyrics.set(LyricsState::Found(l));
+    };
+    let whisper_id = song.id.clone();
+    let learn_id = song.id.clone();
+    let hints_label = if hints_on() { theme.t("Emoji hints: on") } else { theme.t("Emoji hints: off") };
+    let learn_label = theme.t("Learn this song's new words ({n})").replace("{n}", &new_count().min(15).to_string());
+    let paste_id = song.id.clone();
+    let save_paste = move |_: MouseEvent| {
+        let l = songs::pasted_lyrics(&paste_text());
+        if !l.lines.is_empty() {
+            let _ = songs::save_lyrics(&paste_id, &l);
+            lyrics.set(LyricsState::Found(l));
+        }
+        pasting.set(false);
+    };
+    let retry_song = song.clone();
+    let retry = move |_: MouseEvent| {
+        lyrics.set(LyricsState::Looking);
+        let s = retry_song.clone();
+        in_background(
+            move || songs::find_lyrics(&s),
+            move |found: Option<Lyrics>| lyrics.set(found.map(LyricsState::Found).unwrap_or(LyricsState::None)),
+        );
+    };
+    let sync_label = match syncing() {
+        Some(i) => theme.t("Tap as line {n} starts").replace("{n}", &(i + 1).to_string()),
+        None => String::new(),
+    };
+
+    rsx! {
+        div { class: format!("fixed inset-0 z-50 flex flex-col {} {}", theme.bg(), theme.text()),
+            // top: back, title, remove
+            div { class: "flex items-center gap-2 px-4 pt-4",
+                button { class: "p-1", onclick: close, ChevronLeft { class: "size-6" } }
+                div { class: "flex-1 min-w-0 flex flex-col",
+                    span { class: "font-bold truncate", "{title}" }
+                    span { class: format!("text-xs truncate {}", theme.muted()), "{artist}" }
+                }
+                button {
+                    class: if confirm_remove() { "px-2 py-1 rounded-lg text-xs bg-red-600 text-white" } else { "p-1 opacity-60" },
+                    onclick: move |_| {
+                        if confirm_remove() {
+                            player::forget(&remove_id);
+                            songs::remove(&remove_id);
+                        } else {
+                            confirm_remove.set(true);
+                        }
+                    },
+                    if confirm_remove() { {theme.t("Remove?")} } else { Trash2 { class: "size-5" } }
+                }
+            }
+
+            // lyrics
+            div { class: "flex-1 overflow-y-auto px-6 py-10 flex flex-col gap-5 text-center",
+                match lyrics() {
+                    LyricsState::Looking => rsx! {
+                        p { class: format!("animate-pulse {}", theme.muted()), {theme.t("Looking for lyrics…")} }
+                    },
+                    LyricsState::None if !pasting() => rsx! {
+                        div { class: "flex flex-col items-center gap-3 pt-10",
+                            Music { class: format!("size-10 {}", theme.muted()) }
+                            p { class: theme.muted(), {theme.t("No lyrics found for this song.")} }
+                            Button {
+                                label: theme.t("Paste lyrics"),
+                                icon: rsx! { FileText { class: "size-4" } },
+                                tone: Tone::Pink,
+                                onclick: move |_| pasting.set(true),
+                            }
+                            Button {
+                                label: theme.t("Look again"),
+                                variant: ButtonVariant::Outline,
+                                tone: Tone::Blue,
+                                onclick: retry,
+                            }
+                            div { class: "w-full pt-4",
+                                crate::transcribe::ListenForWords {
+                                    target: crate::transcribe::Target::Song,
+                                    id: song.id.clone(),
+                                    path: song.path.clone(),
+                                    on_done: move |_| {
+                                        if let Some(l) = songs::load_lyrics(&whisper_id) {
+                                            lyrics.set(LyricsState::Found(l));
+                                        }
+                                    },
+                                }
                             }
                         }
-                        div { class: "media-row-play",
-                            Play { class: "size-5" }
+                    },
+                    _ => rsx! {
+                        for (i , text , class , at , hint , hint_class) in lines {
+                            div {
+                                key: "{i}",
+                                id: "lyric-{i}",
+                                class: "cursor-pointer flex flex-col items-center gap-1",
+                                onclick: move |_| {
+                                    if let Some(t) = at {
+                                        player::seek(t as f64 / 1000.0);
+                                    }
+                                },
+                                p { class: class, "{text}" }
+                                if !hint.is_empty() {
+                                    p { class: hint_class, "{hint}" }
+                                }
+                            }
+                        }
+                    },
+                }
+                if matches!(lyrics(), LyricsState::Found(_)) && hint_list.iter().any(|h| !h.is_empty()) {
+                    div { class: "pt-2",
+                        Button {
+                            label: hints_label,
+                            variant: ButtonVariant::Ghost,
+                            size: Size::Sm,
+                            onclick: move |_| hints_on.set(!hints_on()),
                         }
                     }
                 }
-                // songs the user added from the file system
-                for (i , song) in added.iter().enumerate() {
-                    div { class: "media-row",
-                        div {
-                            class: "media-row-tile",
-                            style: "background: {TILE_COLORS[i % TILE_COLORS.len()]}",
-                            Music { class: "size-5" }
+                if let Some(n) = learn_note() {
+                    p { class: format!("text-sm font-semibold {}", theme.tone(Tone::Green).fg), "{n}" }
+                } else if new_count() > 0 && matches!(lyrics(), LyricsState::Found(_)) {
+                    div { class: "pt-2",
+                        Button {
+                            label: learn_label,
+                            variant: ButtonVariant::Outline,
+                            tone: Tone::Purple,
+                            onclick: move |_| {
+                                let n = songs::add_new_words(&learn_id);
+                                learn_note.set(Some(theme.t("{n} new words are up next in your Vault.").replace("{n}", &n.to_string())));
+                                new_count.set(0);
+                                crate::sfx::play(crate::sfx::Cue::Coins);
+                            },
                         }
-                        div { class: "media-row-main",
-                            p { class: "media-row-title", "{song.name}" }
-                            p { class: "media-row-meta", "{added_word} · {fmt_size(song.size)}" }
+                    }
+                }
+                if pasting() {
+                    div { class: "flex flex-col gap-2 text-left",
+                        p { class: format!("text-xs {}", theme.muted()), {theme.t("Paste the lyrics, one line per line. Timed [00:12.34] lyrics work too.")} }
+                        textarea {
+                            class: format!("w-full h-64 rounded-xl border p-3 text-sm bg-transparent {}", theme.line()),
+                            value: "{paste_text}",
+                            oninput: move |e| paste_text.set(e.value()),
                         }
-                        div { class: "media-row-play",
-                            Play { class: "size-5" }
+                        div { class: "flex gap-2",
+                            Button { label: theme.t("Save"), tone: Tone::Green, onclick: save_paste }
+                            Button { label: theme.t("Cancel"), variant: ButtonVariant::Outline, tone: Tone::Neutral, onclick: move |_| pasting.set(false) }
                         }
                     }
                 }
             }
-        } else {
-            p { class: "media-empty", "{empty}" }
+
+            // bottom: lyrics tools, progress, controls
+            div { class: "px-5 pb-8 pt-3 flex flex-col gap-3",
+                if let Some(s) = source_line {
+                    p { class: format!("text-[10px] text-center {}", theme.muted()), "{s}" }
+                }
+                if is_plain && syncing().is_none() {
+                    Button {
+                        label: theme.t("Time these lyrics by tapping"),
+                        variant: ButtonVariant::Outline,
+                        tone: Tone::Pink,
+                        size: Size::Sm,
+                        full_width: true,
+                        onclick: move |_| {
+                            syncing.set(Some(0));
+                            player::seek(0.0);
+                        },
+                    }
+                }
+                if syncing().is_some() {
+                    button {
+                        class: format!("w-full py-6 rounded-2xl text-lg font-bold {} {}", theme.tone(Tone::Pink).soft, theme.tone(Tone::Pink).border),
+                        onclick: tap,
+                        "{sync_label}"
+                    }
+                }
+                input {
+                    r#type: "range",
+                    min: "0",
+                    max: "1000",
+                    value: "{progress}",
+                    class: "w-full accent-pink-500",
+                    oninput: move |e| {
+                        if let Ok(v) = e.value().parse::<f64>() {
+                            player::seek(v / 1000.0 * length);
+                        }
+                    },
+                }
+                p { class: format!("text-xs text-center {}", theme.muted()), "{time_line}" }
+                div { class: "flex items-center justify-center gap-8",
+                    button {
+                        class: "p-2",
+                        onclick: move |_| player::skip(-5.0),
+                        RotateCcw { class: "size-6" }
+                    }
+                    button {
+                        class: format!("size-16 rounded-full flex items-center justify-center {}", theme.tone(Tone::Pink).fill),
+                        onclick: move |_| player::toggle(),
+                        {play_icon}
+                    }
+                    button {
+                        class: "p-2",
+                        onclick: move |_| player::skip(10.0),
+                        RotateCw { class: "size-6" }
+                    }
+                }
+            }
         }
     }
 }

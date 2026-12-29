@@ -86,6 +86,32 @@ pub fn model_file(kind: ModelKind, model_id: &str) -> Option<ModelFile> {
                 "vocab.json",
             )],
         }),
+        // Whisper: writes down songs and videos that have no lyrics or subtitles
+        (ModelKind::Transcription, "whisper-base") => Some(ModelFile {
+            url: "https://huggingface.co/onnx-community/whisper-base/resolve/main/onnx/decoder_model_quantized.onnx",
+            file: "decoder.onnx",
+            size_label: "78 MB",
+            source: "OpenAI Whisper Base (int8, ONNX) · MIT",
+            label: "Whisper Base · 78 MB",
+            extra: &[
+                ("https://huggingface.co/onnx-community/whisper-base/resolve/main/onnx/encoder_model_quantized.onnx", "encoder.onnx"),
+                ("https://huggingface.co/onnx-community/whisper-base/resolve/main/vocab.json", "vocab.json"),
+                ("https://huggingface.co/onnx-community/whisper-base/resolve/main/added_tokens.json", "added_tokens.json"),
+            ],
+        }),
+        // better with fast or mumbled Italian; slower and bigger
+        (ModelKind::Transcription, "whisper-small") => Some(ModelFile {
+            url: "https://huggingface.co/onnx-community/whisper-small/resolve/main/onnx/decoder_model_quantized.onnx",
+            file: "decoder.onnx",
+            size_label: "250 MB",
+            source: "OpenAI Whisper Small (int8, ONNX) · MIT",
+            label: "Whisper Small · 250 MB",
+            extra: &[
+                ("https://huggingface.co/onnx-community/whisper-small/resolve/main/onnx/encoder_model_quantized.onnx", "encoder.onnx"),
+                ("https://huggingface.co/onnx-community/whisper-small/resolve/main/vocab.json", "vocab.json"),
+                ("https://huggingface.co/onnx-community/whisper-small/resolve/main/added_tokens.json", "added_tokens.json"),
+            ],
+        }),
         _ => None,
     }
 }

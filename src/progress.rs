@@ -160,7 +160,7 @@ fn promote(tx: &Transaction, term_id: &str, to: &str, via: &str, at: &str) -> Re
 fn earned_status(ty: &str, p: &Progress) -> &'static str {
     let m = &rules()["mastery"];
     let r = &m[ty];
-    let familiar_at = num(&r["familiarAtPoints"], 5.0);
+    let familiar_at = num(&r["familiarAtPoints"], 3.0);
     let mastered_at = num(&r["masteredAtPoints"], 10.0);
     let contexts = num(&m["minDistinctContextsForMastery"], 3.0) as i64;
     let greens = num(&m["speakingGreensForMastery"], 5.0) as i64;
@@ -477,6 +477,23 @@ pub fn settle_rewards(tx: &Transaction) -> Result<u32> {
         pay(coins, "player", l.to_string())?;
     }
 
+    // every fifth player level: a loot box, once
+    let at_box = now(tx)?;
+    for l in (5..=level).step_by(5) {
+        let given: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ledger WHERE action = 'levelup_reward' AND ref_type = 'box' AND ref_id = ?1",
+            params![l.to_string()],
+            |r| r.get(0),
+        )?;
+        if given == 0 {
+            crate::screens::market::data::add_boxes(tx, num(&economy()["lootBox"]["everyFifthLevel"], 1.0) as i64)?;
+            tx.execute(
+                "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'levelup_reward', 0, 'box', ?2)",
+                params![at_box, l.to_string()],
+            )?;
+        }
+    }
+
     // stat levels: a flat amount each
     let stat_coins = num(&economy()["levelUpRewards"]["coins"], 20.0) as i64;
     let stats: Vec<(String, i64)> = tx
@@ -530,19 +547,21 @@ pub fn mastery_reward(term_id: &str, level: Option<&str>) -> u32 {
     lo + (hash % steps) * step
 }
 
-/// Shelf tiers: a tier turns gold once every word in it is familiar or
-/// mastered (for now familiar counts, since speaking can't be scored yet).
+/// Shelf tiers: a tier turns gold once most of its words (economy
+/// shelfRewards.goldShare, 75%) are familiar or mastered, at least one.
 /// Gold tiers pay economy.shelfRewards coins once, and open the next tier of
 /// the same theme. Returns coins paid.
 pub fn settle_shelves(tx: &Transaction) -> Result<u32> {
     let at = now(tx)?;
+    let share = num(&economy()["shelfRewards"]["goldShare"], 0.75);
     let done: Vec<(String, i64)> = tx
         .prepare(
             "SELECT v.id, v.total FROM v_shelf_progress v JOIN shelves s ON s.id = v.id
              WHERE s.unlocked_at IS NOT NULL AND s.completed_at IS NULL
-               AND v.total > 0 AND v.mastered + v.familiar = v.total",
+               AND v.total > 0 AND v.mastered + v.familiar >= 1
+               AND (v.mastered + v.familiar) >= ?1 * v.total",
         )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![share], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_>>()?;
     let rewards = &economy()["shelfRewards"];
     let per_term = num(&rewards["coinsPerTerm"], 3.0) as i64;
@@ -559,7 +578,12 @@ pub fn settle_shelves(tx: &Transaction) -> Result<u32> {
             "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'shelf_reward', ?2, 'shelf', ?3)",
             params![at, coins, shelf],
         )?;
+        // and a loot box
+        let boxes = num(&economy()["lootBox"]["perShelfGold"], 1.0) as i64;
+        crate::screens::market::data::add_boxes(tx, boxes)?;
         paid += coins;
+        // queue the celebration (shelf_party.rs plays it)
+        crate::shelf_party::queue(tx, &shelf, coins as u32, boxes as u32)?;
     }
     // the tier after a gold one opens
     tx.execute(

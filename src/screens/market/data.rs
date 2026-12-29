@@ -833,23 +833,32 @@ pub fn open_earned_box(tx: &Transaction) -> Result<Option<BoxReward>> {
 /// a sure box after `pityRounds`, so it's random but never feels stingy.
 pub fn box_chance(since: i64, great: bool) -> f64 {
     let earn = &economy()["lootBox"]["earn"];
-    let min_between = num(&earn["minRoundsBetween"], 2.0) as i64;
-    let pity = num(&earn["pityRounds"], 10.0) as i64;
+    let min_between = num(&earn["minRoundsBetween"], 3.0) as i64;
+    let pity = num(&earn["pityRounds"], 14.0) as i64;
     if since < min_between {
         return 0.0;
     }
     if since >= pity {
         return 1.0;
     }
-    let base = num(&earn["baseChance"], 0.12);
-    let bonus = if great { num(&earn["greatBonus"], 0.15) } else { 0.0 };
-    let step = num(&earn["dryStep"], 0.05);
+    let base = num(&earn["baseChance"], 0.06);
+    let bonus = if great { num(&earn["greatBonus"], 0.10) } else { 0.0 };
+    let step = num(&earn["dryStep"], 0.04);
     (base + bonus + step * (since - min_between) as f64).min(1.0)
 }
 
-/// A practice round ended: maybe a box drops (random, see `box_chance`).
-/// Returns true if this round earned one.
-pub fn finish_round(tx: &Transaction, great: bool) -> Result<bool> {
+/// What finishing a round gave.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RoundOutcome {
+    pub box_earned: bool,
+    pub coins: u32,
+    /// the round's coins were a lucky ×3
+    pub lucky: bool,
+}
+
+/// A practice round ended: maybe coins (usually after a great round, 90%+;
+/// random amount, sometimes lucky ×3), and maybe a box (see `box_chance`).
+pub fn finish_round(tx: &Transaction, great: bool) -> Result<RoundOutcome> {
     let read = |key: &str| -> i64 {
         tx.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?1", params![key], |r| r.get(0)).unwrap_or(0)
     };
@@ -860,16 +869,85 @@ pub fn finish_round(tx: &Transaction, great: bool) -> Result<bool> {
         )?;
         Ok(())
     };
-    set("rounds_done", read("rounds_done") + 1)?;
+    let done = read("rounds_done") + 1;
+    set("rounds_done", done)?;
+
+    // coins for the round: usually after a great round, sometimes otherwise,
+    // random amount, now and then lucky ×3
+    let rc = &economy()["roundCoins"];
+    let tier = &rc[if great { "great" } else { "other" }];
+    let (chance, lo, hi) = if great { (0.85, 5.0, 12.0) } else { (0.4, 1.0, 4.0) };
+    let (chance, lo, hi) = (num(&tier["chance"], chance), num(&tier["min"], lo) as u64, num(&tier["max"], hi) as u64);
+    let roll = |seed: u64| (seed % 1_000_000) as f64 / 1_000_000.0;
+    let mut coins = if roll(rarity_seed()) < chance { lo + rarity_seed() % (hi.max(lo) - lo + 1) } else { 0 };
+    let lucky = coins > 0 && roll(rarity_seed()) < num(&rc["luckyChance"], 0.1);
+    if lucky {
+        coins *= num(&rc["luckyMultiplier"], 3.0) as u64;
+    }
+    if coins > 0 {
+        let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |r| r.get(0))?;
+        tx.execute("UPDATE player SET coins = coins + ?1 WHERE id = 1", params![coins as i64])?;
+        tx.execute(
+            "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'levelup_reward', ?2, 'round', ?3)",
+            params![at, coins as i64, done.to_string()],
+        )?;
+    }
+
+    // maybe a box
     let since = read("rounds_since_box") + 1;
     let roll = (rarity_seed() % 1_000_000) as f64 / 1_000_000.0;
-    if roll < box_chance(since, great) {
+    let box_earned = roll < box_chance(since, great);
+    if box_earned {
         add_boxes(tx, 1)?;
         set("rounds_since_box", 0)?;
-        return Ok(true);
+    } else {
+        set("rounds_since_box", since)?;
     }
-    set("rounds_since_box", since)?;
-    Ok(false)
+    Ok(RoundOutcome { box_earned, coins: coins as u32, lucky })
+}
+
+/// What an owned look sells back for (75% of its price), or None if it
+/// can't be sold: free defaults, phrase packs, things you don't own.
+pub fn sell_price(conn: &Connection, key: &str) -> Option<u32> {
+    let rule = &economy()["sellBack"];
+    let share = num(&rule["share"], 0.75);
+    let item = economy()["unlockables"].as_array()?.iter().find(|u| u["id"].as_str() == Some(key))?;
+    let category = item["category"].as_str()?;
+    let sellable = rule["categories"]
+        .as_array()
+        .map(|c| c.iter().any(|x| x.as_str() == Some(category)))
+        .unwrap_or(matches!(category, "theme" | "aura" | "shelf_style" | "voice"));
+    let price = num(&item["price"], 0.0);
+    if !sellable || price <= 0.0 || item["owned_by_default"].as_bool() == Some(true) {
+        return None;
+    }
+    let owned: bool = conn
+        .query_row("SELECT COUNT(*) > 0 FROM unlockables_owned WHERE unlockable_id = ?1", params![key], |r| r.get(0))
+        .unwrap_or(false);
+    owned.then(|| (price * share).floor() as u32)
+}
+
+/// Sell an owned look back. If it was in use, the free default takes its
+/// place. Returns the coins paid back.
+pub fn sell_back(tx: &Transaction, key: &str) -> Result<u32> {
+    let Some(coins) = sell_price(tx, key) else { return Ok(0) };
+    let category = economy()["unlockables"]
+        .as_array()
+        .and_then(|l| l.iter().find(|u| u["id"].as_str() == Some(key)))
+        .and_then(|u| u["category"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |r| r.get(0))?;
+    tx.execute("DELETE FROM unlockables_owned WHERE unlockable_id = ?1", params![key])?;
+    tx.execute("UPDATE player SET coins = coins + ?1 WHERE id = 1", params![coins as i64])?;
+    tx.execute(
+        "INSERT INTO ledger (at, action, coins_delta, ref_type, ref_id) VALUES (?1, 'sell', ?2, 'unlockable', ?3)",
+        params![at, coins as i64, key],
+    )?;
+    if active(tx, &category) == key {
+        set_active(tx, &category, default_look(&category))?;
+    }
+    Ok(coins)
 }
 
 /// The secret packs, for the Market's collection: (Italian name, found).
@@ -1124,10 +1202,10 @@ mod loot_tests {
     fn boxes_are_random_but_earned() {
         // never right after a box, always after a long dry spell
         assert_eq!(box_chance(1, true), 0.0);
-        assert_eq!(box_chance(10, false), 1.0);
+        assert_eq!(box_chance(30, false), 1.0);
         // great rounds and dry spells raise the odds
-        assert!(box_chance(3, true) > box_chance(3, false));
-        assert!(box_chance(6, false) > box_chance(3, false));
+        assert!(box_chance(4, true) > box_chance(4, false));
+        assert!(box_chance(8, false) > box_chance(4, false));
     }
 
     #[test]

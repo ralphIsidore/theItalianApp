@@ -200,6 +200,7 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
         let (bonus_coins, bonus_lucky) = if bonus_due { bonus } else { (0, false) };
         let finish = move |_: MouseEvent| {
             let paid = store::write(|tx| pay_once(tx, "chapter", &chapter, bonus_coins)).unwrap_or(0);
+            crate::coin_burst::show(paid, "Chapter bonus");
             on_close.call(earned + paid);
         };
         let line = theme.t("{g} of {n} sentences passed").replace("{g}", &passed_now.to_string()).replace("{n}", &total.to_string());
@@ -270,6 +271,8 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                     .unwrap_or(0);
                     coins.set(coins() + paid);
                     lucky.set(paid > 0 && was_lucky);
+                    crate::coin_burst::show(paid, if was_lucky { "Lucky! ×3 coins" } else { "Read aloud" });
+                    crate::sfx::play(if good { crate::sfx::Cue::Correct } else { crate::sfx::Cue::Tap });
                     if first_pass {
                         counted.set(true);
                         passed_count.set(passed_count() + 1);

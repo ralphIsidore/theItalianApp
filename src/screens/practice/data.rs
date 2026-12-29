@@ -120,8 +120,18 @@ fn round_term(r: &rusqlite::Row<'_>) -> Result<Option<RoundTerm>> {
 pub enum Game {
     /// see a word, tap its picture (and back): for new and learning words
     Matching,
+    /// hear a word, tap its picture: comprehension by ear
+    Listening,
     /// turn over cards to find word-picture pairs: where familiar words come back
     Memory,
+    /// put a sentence's words back in order
+    Build,
+    /// three words belong together, tap the one that doesn't
+    OddOne,
+    /// put a story's sentences back in order
+    StoryOrder,
+    /// a sentence with one word missing: pick it
+    Gap,
 }
 
 impl Game {
@@ -129,7 +139,12 @@ impl Game {
     pub fn activity(self) -> &'static str {
         match self {
             Game::Matching => "match.word_picture",
+            Game::Listening => "listen_tap",
             Game::Memory => "memory_flip",
+            Game::Build => "build.sentence",
+            Game::OddOne => "odd.one_out",
+            Game::StoryOrder => "story.order",
+            Game::Gap => "gap.fill",
         }
     }
 }
@@ -154,6 +169,8 @@ fn cooled_down(conn: &Connection, game: Game) -> Result<Vec<String>> {
 /// - Matching: new words (`new_share` of the round, all of a first round) and
 ///   words still being learned, fewest points first. Familiar and mastered
 ///   words leave Matching.
+/// - Listening: like Matching (new and learning first), but familiar words
+///   stay in for ear practice before any extra new words.
 /// - Memory: familiar words first, then learning ones, then mastered ones.
 ///
 /// Words in `cooled` (right in this game a moment ago) wait, unless the round
@@ -181,7 +198,21 @@ pub fn choose_round(game: Game, terms: &[RoundTerm], cooled: &[String], size: us
                 more_new.into_iter().map(|(_, t)| t).collect(),
             ]
         }
+        Game::Listening => {
+            let new_slots = if learning.is_empty() { size } else { ((size as f32 * new_share).round() as usize).max(1) };
+            let (first_new, more_new): (Vec<_>, Vec<_>) =
+                fresh.into_iter().enumerate().partition(|(i, _)| *i < new_slots);
+            vec![
+                first_new.into_iter().map(|(_, t)| t).collect(),
+                learning,
+                familiar,
+                more_new.into_iter().map(|(_, t)| t).collect(),
+                mastered,
+            ]
+        }
         Game::Memory => vec![familiar, learning, mastered],
+        // the sentence games pick their own material (see below)
+        _ => vec![familiar, learning, mastered],
     };
     let mut round: Vec<RoundTerm> = Vec::new();
     // first pass: skip cooled words; second pass: use them only to fill the round
@@ -257,6 +288,188 @@ pub fn distractors(pool: &[RoundTerm], answer: &str, n: usize, seed: usize) -> V
     picked
 }
 
+// ─── Sentences, stories and themes for the other games ────────────────────
+
+/// A sentence to build or fill: its text and its words in order.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PracticeSentence {
+    pub text: String,
+    pub words: Vec<String>,
+}
+
+fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace().map(String::from).collect()
+}
+
+/// Whole sentences of 3 to 9 words: phrases you've unlocked or met, then
+/// sentences from stories and books you've opened. Nothing too long to hold
+/// in your head.
+pub fn practice_sentences(conn: &Connection, root: &std::path::Path, limit: usize) -> Result<Vec<PracticeSentence>> {
+    let mut out: Vec<PracticeSentence> = Vec::new();
+    let mut push = |text: &str, out: &mut Vec<PracticeSentence>| {
+        let text = text.trim().trim_start_matches('#').trim();
+        let n = text.split_whitespace().count();
+        if (3..=9).contains(&n) && text.ends_with(['.', '!', '?']) && !out.iter().any(|s| s.text == text) {
+            out.push(PracticeSentence { text: text.to_string(), words: words_of(text) });
+        }
+    };
+    let phrases: Vec<String> = conn
+        .prepare(
+            "SELECT t.text FROM terms t LEFT JOIN term_progress p ON p.term_id = t.id
+             WHERE t.type IN ('phrase', 'idiom')
+             ORDER BY COALESCE(p.status, 'locked') = 'locked', COALESCE(t.frequency_rank, 999999)",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_>>()?;
+    for p in phrases {
+        push(&p, &mut out);
+    }
+    for chapter in opened_chapters(conn)? {
+        if let Some(text) = crate::library::chapter_text(conn, root, &chapter) {
+            for sentence in text.split_inclusive(['.', '!', '?']) {
+                push(sentence, &mut out);
+            }
+        }
+        if out.len() >= limit * 4 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn opened_chapters(conn: &Connection) -> Result<Vec<String>> {
+    conn.prepare(
+        "SELECT c.id FROM chapters c JOIN books b ON b.id = c.book_id
+         WHERE b.last_opened_at IS NOT NULL
+         ORDER BY b.last_opened_at DESC, c.number LIMIT 30",
+    )?
+    .query_map([], |r| r.get(0))?
+    .collect()
+}
+
+/// Runs of 3 or 4 sentences in a row from stories you've opened, for Story order.
+pub fn story_runs(conn: &Connection, root: &std::path::Path, limit: usize) -> Result<Vec<Vec<String>>> {
+    let mut runs = Vec::new();
+    for chapter in opened_chapters(conn)? {
+        let Some(text) = crate::library::chapter_text(conn, root, &chapter) else { continue };
+        let sentences: Vec<String> = text
+            .split_inclusive(['.', '!', '?'])
+            .map(|s| s.trim().trim_start_matches('#').trim().to_string())
+            .filter(|s| s.ends_with(['.', '!', '?']) && (2..=14).contains(&s.split_whitespace().count()))
+            .collect();
+        for chunk in sentences.chunks(4) {
+            if chunk.len() >= 3 {
+                runs.push(chunk.to_vec());
+            }
+        }
+        if runs.len() >= limit {
+            break;
+        }
+    }
+    runs.truncate(limit);
+    Ok(runs)
+}
+
+/// One Odd-one-out question: four pictured words, three from one theme.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OddSet {
+    pub theme: String,
+    /// the four, the odd one included
+    pub items: Vec<RoundTerm>,
+    pub odd: String,
+}
+
+/// Odd-one-out questions from the Vault's themes (pictured words only).
+/// `seed` varies which themes and words come up.
+pub fn odd_sets(conn: &Connection, count: usize, seed: u64) -> Result<Vec<OddSet>> {
+    let rows: Vec<(String, String, String)> = conn
+        .prepare(
+            "SELECT DISTINCT th.id, th.name, st.term_id FROM shelf_themes th
+             JOIN shelves s ON s.theme_id = th.id JOIN shelf_terms st ON st.shelf_id = s.id
+             WHERE th.kind = 'theme' ORDER BY th.sort_order, st.term_id",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_>>()?;
+    let mut by_theme: std::collections::BTreeMap<String, (String, Vec<RoundTerm>)> = Default::default();
+    let mut stmt = conn.prepare(&format!("{TERM_SQL} WHERE t.id = ?1"))?;
+    for (theme, name, term) in rows {
+        if let Some(t) = stmt.query_row(rusqlite::params![term], round_term).optional()?.flatten() {
+            let entry = by_theme.entry(theme).or_insert_with(|| (name, Vec::new()));
+            if !entry.1.iter().any(|x| x.id == t.id) {
+                entry.1.push(t);
+            }
+        }
+    }
+    let themes: Vec<(String, Vec<RoundTerm>)> = by_theme.into_values().filter(|(_, v)| v.len() >= 3).collect();
+    if themes.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let mut state = seed;
+    let mut next = || {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 33) as usize
+    };
+    for _ in 0..count {
+        let a = next() % themes.len();
+        let mut b = next() % themes.len();
+        if b == a {
+            b = (a + 1) % themes.len();
+        }
+        let (name, words) = &themes[a];
+        let mut items: Vec<RoundTerm> = Vec::new();
+        let start = next();
+        for k in 0..words.len() {
+            let w = &words[(start + k) % words.len()];
+            if items.len() < 3 && !items.iter().any(|x| x.id == w.id) {
+                items.push(w.clone());
+            }
+        }
+        let others = &themes[b].1;
+        let odd = others[next() % others.len()].clone();
+        if items.iter().any(|x| x.id == odd.id) {
+            continue;
+        }
+        let at = next() % 4;
+        items.insert(at, odd.clone());
+        out.push(OddSet { theme: name.clone(), items, odd: odd.id });
+    }
+    Ok(out)
+}
+
+/// A word to blank out of a sentence for Fill the gap: (word index, term id,
+/// the word as written). Words from open Vault shelves come first, then words
+/// still being learned, so the Vault keeps moving.
+pub fn gap_word(conn: &Connection, sentence: &PracticeSentence) -> Result<Option<(usize, String, String)>> {
+    let mut best: Option<(i64, usize, String, String)> = None;
+    for (i, raw) in sentence.words.iter().enumerate() {
+        let word: String = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase();
+        if word.chars().count() < 3 {
+            continue;
+        }
+        let found: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT t.id,
+                        (CASE COALESCE(p.status, 'locked') WHEN 'locked' THEN 0 WHEN 'familiar' THEN 2 ELSE 4 END)
+                        - (EXISTS (SELECT 1 FROM shelf_terms st JOIN shelves s ON s.id = st.shelf_id
+                                   WHERE st.term_id = t.id AND s.unlocked_at IS NOT NULL AND s.completed_at IS NULL))
+                 FROM terms t LEFT JOIN term_progress p ON p.term_id = t.id
+                 WHERE t.normalized = ?1 AND t.type = 'word' AND t.type <> 'helper'
+                 ORDER BY COALESCE(t.frequency_rank, 999999) LIMIT 1",
+                rusqlite::params![word],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, rank)) = found {
+            let clean = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_string();
+            if best.as_ref().map_or(true, |b| rank < b.0) {
+                best = Some((rank, i, id, clean));
+            }
+        }
+    }
+    Ok(best.map(|(_, i, id, w)| (i, id, w)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +499,20 @@ mod tests {
         let terms = vec![with("casa", "familiar", 5.0, false), with("cane", "locked", 2.0, false)];
         let round = choose_round(Game::Memory, &terms, &[], 6, 0.0);
         assert_eq!(round[0].id, "casa");
+    }
+
+    #[test]
+    fn listening_keeps_familiar_words_for_ear_practice() {
+        let terms = vec![
+            with("casa", "familiar", 5.0, false),
+            with("cane", "locked", 2.0, false),
+            with("gatto", "locked", 0.0, true),
+        ];
+        let round = choose_round(Game::Listening, &terms, &[], 10, 0.2);
+        assert_eq!(round.len(), 3);
+        assert!(round.iter().any(|t| t.id == "casa"));
+        assert!(round.iter().any(|t| t.id == "cane"));
+        assert!(round.iter().any(|t| t.id == "gatto"));
     }
 
     #[test]

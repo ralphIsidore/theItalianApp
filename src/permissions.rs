@@ -38,6 +38,42 @@ pub fn ask_for_mic() -> Result<(), String> {
     platform::ask_for_mic()
 }
 
+/// May the app read the phone's music files? (Android 13+: READ_MEDIA_AUDIO;
+/// older: READ_EXTERNAL_STORAGE. Either counts.)
+pub fn audio_allowed() -> bool {
+    platform::allowed(AUDIO_NEW) || platform::allowed(AUDIO_OLD)
+}
+
+/// Show Android's "Allow access to music and audio?" dialog.
+pub fn ask_for_audio() -> Result<(), String> {
+    platform::ask(&[AUDIO_NEW, AUDIO_OLD])
+}
+
+/// Android 13+: may the app show notifications ("Now playing")? Asks once;
+/// older phones don't ask.
+pub fn ask_for_notifications() -> Result<(), String> {
+    if platform::allowed(NOTIFICATIONS) {
+        return Ok(());
+    }
+    platform::ask(&[NOTIFICATIONS])
+}
+
+/// May the app see the phone's videos? (Android 13+: READ_MEDIA_VIDEO;
+/// older: READ_EXTERNAL_STORAGE.)
+pub fn video_allowed() -> bool {
+    platform::allowed(VIDEO_NEW) || platform::allowed(AUDIO_OLD)
+}
+
+/// Show Android's "Allow access to videos?" dialog.
+pub fn ask_for_video() -> Result<(), String> {
+    platform::ask(&[VIDEO_NEW, AUDIO_OLD])
+}
+
+const VIDEO_NEW: &str = "android.permission.READ_MEDIA_VIDEO";
+const NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
+const AUDIO_NEW: &str = "android.permission.READ_MEDIA_AUDIO";
+const AUDIO_OLD: &str = "android.permission.READ_EXTERNAL_STORAGE";
+
 /// Open this app's page in the phone's Settings (Permissions is one tap away).
 pub fn open_app_settings() -> Result<(), String> {
     platform::open_app_settings()
@@ -66,6 +102,37 @@ mod platform {
             let _ = env.exception_clear();
         }
         out.map_err(|e| e.to_string())
+    }
+
+    /// Is this Android permission granted?
+    pub fn allowed(permission: &str) -> bool {
+        with_activity(|env, activity| {
+            let name = env.new_string(permission)?;
+            let result = env
+                .call_method(activity, "checkSelfPermission", "(Ljava/lang/String;)I", &[JValue::Object(&name)])?
+                .i()?;
+            Ok(result == 0)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Ask for these permissions in one Android dialog.
+    pub fn ask(permissions: &[&str]) -> Result<(), String> {
+        with_activity(|env, activity| {
+            let first = env.new_string(permissions[0])?;
+            let list = env.new_object_array(permissions.len() as i32, "java/lang/String", &first)?;
+            for (i, p) in permissions.iter().enumerate().skip(1) {
+                let s = env.new_string(*p)?;
+                env.set_object_array_element(&list, i as i32, &s)?;
+            }
+            env.call_method(
+                activity,
+                "requestPermissions",
+                "([Ljava/lang/String;I)V",
+                &[JValue::Object(&list), JValue::Int(REQUEST_CODE)],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn mic_allowed() -> bool {
@@ -121,6 +188,12 @@ mod platform {
 
 #[cfg(not(target_os = "android"))]
 mod platform {
+    pub fn allowed(_permission: &str) -> bool {
+        true
+    }
+    pub fn ask(_permissions: &[&str]) -> Result<(), String> {
+        Ok(())
+    }
     pub fn mic_allowed() -> bool {
         true
     }

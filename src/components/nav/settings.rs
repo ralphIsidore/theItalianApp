@@ -41,6 +41,8 @@ pub fn SettingsDrawer() -> Element {
     } else {
         ("bg-white text-black", "border-gray-200", "bg-gray-200 text-black")
     };
+    let mut sounds_on = use_signal(|| crate::sfx::enabled().0);
+    let mut vibration_on = use_signal(|| crate::sfx::enabled().1);
     let slide = if open() { "translate-x-0" } else { "translate-x-full" };
 
     // "Get it in Settings" from another page: open, switch the model on, and
@@ -122,6 +124,36 @@ pub fn SettingsDrawer() -> Element {
                         r#type: "checkbox",
                         checked: dark,
                         onchange: move |e| settings.write().dark_mode = e.checked(),
+                    }
+                }
+
+                // sounds and vibration for answers, coins, boxes and level ups (sfx.rs)
+                label { class: "flex items-center justify-between",
+                    span { "Sounds" }
+                    input {
+                        r#type: "checkbox",
+                        checked: sounds_on(),
+                        onchange: move |e| {
+                            crate::sfx::set_off("sounds_off", !e.checked());
+                            sounds_on.set(e.checked());
+                            if e.checked() {
+                                crate::sfx::play(crate::sfx::Cue::Correct);
+                            }
+                        },
+                    }
+                }
+                label { class: "flex items-center justify-between",
+                    span { "Vibration" }
+                    input {
+                        r#type: "checkbox",
+                        checked: vibration_on(),
+                        onchange: move |e| {
+                            crate::sfx::set_off("vibration_off", !e.checked());
+                            vibration_on.set(e.checked());
+                            if e.checked() {
+                                crate::sfx::play(crate::sfx::Cue::Tap);
+                            }
+                        },
                     }
                 }
 

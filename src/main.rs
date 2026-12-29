@@ -25,6 +25,15 @@ mod vault_news; // what a new story added to the Vault (toast, "Up next")
 mod read_aloud; // reading a chapter aloud, and coins for reading
 mod loot_reveal; // the loot box reveal: Italian, a flash of English, back to Italian
 mod narrator; // natural voices Sara and Nicola (* licence to confirm before release)
+mod songs; // your music: folders, the library, timed lyrics
+mod videos; // your own videos: library, subtitles, listening along, episode words
+mod transcribe;
+mod song_maker; // Music → Made for you: songs written from your words (singing comes later) // Whisper: writes down songs and videos with no lyrics or subtitles
+mod backup; // backups in Download/ItalianApp, restoring, safe upgrades, start over
+mod music_player; // plays your songs in the background: the small bar and "Now playing"
+mod coin_burst; // the coin celebration: counts up, slows down, lands
+mod shelf_party; // a Vault tier turns gold: the level-up show
+mod sfx; // sounds and vibration for answers, coins, boxes and level ups
 
 mod story_model;
 
@@ -34,6 +43,9 @@ use dioxus::prelude::*;
 use models::use_model_provider;
 use mic_access::MicWelcome; // the first-launch microphone card (src/mic_access.rs)
 use model_setup::ModelSetup; // then the model download pop-up, and its progress strip
+use shelf_party::ShelfParty; // plays over any screen when a shelf tier turns gold
+use music_player::MusicDock; // the now-playing bar and the full player, over any screen
+use coin_burst::CoinBurst; // plays over any screen when coins come in
 use loot_reveal::LootReveal; // plays over any screen when a box is opened
 use vault_news::VaultToast; // "3 new words added to your Vault" when a story is ready
 use state::use_app_state;
@@ -72,6 +84,8 @@ fn App() -> Element {
 
     rsx! {
         ScreenManager {}
+        // the song playing: a small bar above the menu, or the full player
+        MusicDock {}
         // first launch: ask for the microphone, once, over the app
         MicWelcome {}
         // then: download the models that fit this phone (runs in the background)
@@ -80,5 +94,9 @@ fn App() -> Element {
         VaultToast {}
         // what a loot box just gave
         LootReveal {}
+        // coins coming in, celebrated
+        // a shelf tier turned gold (its coins then count up in CoinBurst)
+        ShelfParty {}
+        CoinBurst {}
     }
 }

@@ -3,7 +3,7 @@
 //! All text is English here; the Italian comes from data/strings/it.json.
 
 use dioxus::prelude::*;
-use icons::{Ban, Blocks, Check, Ear, Gamepad2, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Play};
+use icons::{Ban, Blocks, Check, Ear, Gamepad2, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Pencil, Play};
 
 use super::data::{self, Game, SessionMix};
 use crate::app_data::use_app_data;
@@ -19,36 +19,26 @@ fn fill3(template: &str, l: u32, n: u32, m: u32) -> String {
         .replace("{m}", &m.to_string())
 }
 
-/// The games on the Games tab: (name, tone, playable).
-const GAMES: [(&str, Tone, bool); 6] = [
-    ("Matching", Tone::Green, true),
-    ("Listen and tap", Tone::Blue, false),
-    ("Build the sentence", Tone::Gold, false),
-    ("Odd one out", Tone::Coral, false),
-    ("Story order", Tone::Purple, false),
-    ("Memory flip", Tone::Blue, true),
+/// The games on the Games tab: (name, what it trains, tone, game).
+const GAMES: [(&str, &str, Tone, Game); 7] = [
+    ("Matching", "Word and picture", Tone::Green, Game::Matching),
+    ("Listen and tap", "Hear it, find it", Tone::Blue, Game::Listening),
+    ("Build the sentence", "Words in order", Tone::Gold, Game::Build),
+    ("Fill the gap", "The missing word", Tone::Purple, Game::Gap),
+    ("Odd one out", "What doesn't belong", Tone::Coral, Game::OddOne),
+    ("Story order", "Sentences in order", Tone::Purple, Game::StoryOrder),
+    ("Memory flip", "Find the pairs", Tone::Blue, Game::Memory),
 ];
 
-fn game_icon(i: usize) -> Element {
-    match i {
-        0 => rsx! {
-            Link2 { class: "size-5" }
-        },
-        1 => rsx! {
-            Ear { class: "size-5" }
-        },
-        2 => rsx! {
-            Blocks { class: "size-5" }
-        },
-        3 => rsx! {
-            Ban { class: "size-5" }
-        },
-        4 => rsx! {
-            ListOrdered { class: "size-5" }
-        },
-        _ => rsx! {
-            Layers { class: "size-5" }
-        },
+fn game_icon(game: Game) -> Element {
+    match game {
+        Game::Matching => rsx! { Link2 { class: "size-5" } },
+        Game::Listening => rsx! { Ear { class: "size-5" } },
+        Game::Build => rsx! { Blocks { class: "size-5" } },
+        Game::Gap => rsx! { Pencil { class: "size-5" } },
+        Game::OddOne => rsx! { Ban { class: "size-5" } },
+        Game::StoryOrder => rsx! { ListOrdered { class: "size-5" } },
+        Game::Memory => rsx! { Layers { class: "size-5" } },
     }
 }
 
@@ -64,12 +54,13 @@ pub fn PracticeScreen() -> Element {
         app.refresh_after_practice();
     };
     match playing() {
-        Some(Game::Matching) => return rsx! {
-            MatchGame { on_exit: exit }
-        },
-        Some(Game::Memory) => return rsx! {
-            MemoryGame { on_exit: exit }
-        },
+        Some(Game::Matching) => return rsx! { MatchGame { on_exit: exit } },
+        Some(Game::Memory) => return rsx! { MemoryGame { on_exit: exit } },
+        Some(Game::Listening) => return rsx! { ListenGame { on_exit: exit } },
+        Some(Game::Build) => return rsx! { BuildGame { on_exit: exit } },
+        Some(Game::Gap) => return rsx! { GapGame { on_exit: exit } },
+        Some(Game::OddOne) => return rsx! { OddGame { on_exit: exit } },
+        Some(Game::StoryOrder) => return rsx! { StoryOrderGame { on_exit: exit } },
         None => {}
     }
 
@@ -92,23 +83,18 @@ pub fn PracticeScreen() -> Element {
     ];
 
     rsx! {
-        // layout: explicit viewport height so the scroll region is always bounded
-        div { class: format!("h-dvh flex flex-col overflow-hidden {} {}", theme.bg(), theme.text()),
+        div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
             ScreenHeader { title: theme.t("Practice"), size: Size::Lg }
 
-            div { class: "px-4 pb-4 shrink-0",
+            div { class: "px-4 pb-4",
                 div { class: card_class,
                     div { class: "flex-1 min-w-0",
-                        div { class: "text-2xl font-extrabold leading-tight", "{ready_line}" }
-                        div { class: format!("text-sm {}", theme.tone(Tone::Green).fg),
-                            "{mix_line}"
-                        }
+                        div { class: "text-2xl font-extrabold", "{ready_line}" }
+                        div { class: format!("text-sm {}", theme.tone(Tone::Green).fg), "{mix_line}" }
                     }
                     Button {
                         label: theme.t("Start"),
-                        icon: rsx! {
-                            Play { class: "size-4" }
-                        },
+                        icon: rsx! { Play { class: "size-4" } },
                         tone: Tone::Green,
                         disabled: ready == 0,
                         onclick: move |_| playing.set(Some(next_game)),
@@ -116,33 +102,22 @@ pub fn PracticeScreen() -> Element {
                 }
             }
 
-            div { class: "shrink-0",
-                TopTabs { tabs, active: tab }
-            }
+            TopTabs { tabs, active: tab }
 
-            // layout: min-h-0 lets flex-1 actually shrink and scroll; pb-28 inside the scroller
-            div { class: "flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-28 flex flex-col gap-4",
+            div { class: "px-4 pt-4 flex flex-col gap-4",
                 match tab() {
-                    0 => rsx! {
-                        GameGrid { on_play: move |g: Game| playing.set(Some(g)) }
-                    },
-                    1 => rsx! {
-                        PracticeSpeak {}
-                    },
+                    0 => rsx! { GameGrid { on_play: move |g: Game| playing.set(Some(g)) } },
+                    1 => rsx! { PracticeSpeak {} },
                     2 => rsx! {
                         Card {
-                            icon: rsx! {
-                                MessageCircle { class: "size-5" }
-                            },
+                            icon: rsx! { MessageCircle { class: "size-5" } },
                             title: theme.t("Chat is coming soon"),
                             subtitle: theme.t("Talk with Giulia at the bar, using the words you know."),
                         }
                     },
                     _ => rsx! {
                         Card {
-                            icon: rsx! {
-                                Music { class: "size-5" }
-                            },
+                            icon: rsx! { Music { class: "size-5" } },
                             title: theme.t("Singing is coming soon"),
                             subtitle: theme.t("Sing along to songs built from your words."),
                         }
@@ -157,36 +132,31 @@ pub fn PracticeScreen() -> Element {
     }
 }
 
-/// The 2-column grid of games. Only playable games respond to a tap.
+/// The 2-column grid of games: every one playable.
 #[component]
 fn GameGrid(on_play: EventHandler<Game>) -> Element {
     let theme = use_theme();
     let tiles: Vec<Element> = GAMES
         .iter()
         .enumerate()
-        .map(|(i, (name, tone, playable))| {
-            let state = if *playable { TileState::Normal } else { TileState::Locked };
-            let meta = if *playable { theme.t("Ready to play") } else { theme.t("Coming soon") };
+        .map(|(i, (name, what, tone, game))| {
+            let game = *game;
             rsx! {
                 Tile {
+                    key: "{i}",
                     title: theme.t(name),
-                    meta,
-                    icon: game_icon(i),
+                    meta: theme.t(what),
+                    icon: game_icon(game),
                     tone: *tone,
-                    state,
-                    onclick: move |_| {
-                        let game = if i == 5 { Game::Memory } else { Game::Matching };
-                        on_play.call(game)
-                    },
+                    state: TileState::Normal,
+                    onclick: move |_| on_play.call(game),
                 }
             }
         })
         .collect();
 
     rsx! {
-        // layout: inline grid-auto-rows guarantees equal card heights even if
-        // Tailwind arbitrary-value classes aren't generated
-        div { class: "grid grid-cols-2 gap-3", style: "grid-auto-rows: 150px;",
+        div { class: "grid grid-cols-2 gap-3",
             for tile in tiles {
                 {tile}
             }

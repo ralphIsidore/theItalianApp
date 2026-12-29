@@ -16,6 +16,7 @@ strum = { version = "0.28.0", features = ["derive"] }
 tw_merge = "0.1.22"
 futures-channel = "0.3"
 futures-util = "0.3"
+lofty = "0.26"
 
 #model inference stuff...
 
@@ -28,6 +29,8 @@ llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["comm
 jni = "0.21"
 ndk-context = "0.1"
 
+
+symphonia = { version = "0.5", features = ["all"] }
 
 
 [features]

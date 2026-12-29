@@ -110,12 +110,12 @@
     "perShelfGold": 1,
     "everyFifthLevel": 1,
     "earn": {
-      "_note": "After each practice round, a box drops at random (never on a timer). No box within minRoundsBetween rounds of the last one; then the chance starts at baseChance (+greatBonus for a great round, 80% or more) and grows by dryStep each round without one; after pityRounds without one, the next round always gives one. About one box every 4 to 6 rounds.",
-      "minRoundsBetween": 2,
-      "baseChance": 0.12,
-      "greatBonus": 0.15,
-      "dryStep": 0.05,
-      "pityRounds": 10
+      "_note": "After each practice round, a box drops at random (never on a timer). No box within minRoundsBetween rounds of the last one; then the chance starts at baseChance (+greatBonus for a great round, 80% or more) and grows by dryStep each round without one; after pityRounds without one, the next round always gives one. About one box every 6 rounds when they're great, every 7 to 8 otherwise.",
+      "minRoundsBetween": 3,
+      "baseChance": 0.06,
+      "greatBonus": 0.1,
+      "dryStep": 0.04,
+      "pityRounds": 14
     }
   },
   "unlockables": [
@@ -322,11 +322,12 @@
     }
   },
   "shelfRewards": {
-    "_note": "Paid once when a tier turns gold (every word familiar or mastered, for now). Bigger tiers pay more.",
+    "_note": "Paid once when a tier turns gold: when goldShare (75%) of its words are familiar or mastered. Bigger tiers pay more.",
     "coinsPerTerm": 3,
     "minCoins": 10,
     "lootBoxesFromTier": 3,
-    "lootBoxes": 1
+    "lootBoxes": 1,
+    "goldShare": 0.75
   },
   "wishlist": {
     "_note": "Pin shop items you want. The Market shows progress toward the price and which hot items would get you there fastest.",
@@ -391,5 +392,30 @@
       }
     },
     "paidReads": 2
+  },
+  "roundCoins": {
+    "_note": "Coins for finishing a practice round. A great round (90% or more right; in Memory, few extra moves) usually pays (chance), random in the range, and sometimes lucky ×3. Other rounds sometimes pay a little. Never fixed, so it keeps feeling like a win.",
+    "great": {
+      "chance": 0.85,
+      "min": 5,
+      "max": 12
+    },
+    "other": {
+      "chance": 0.4,
+      "min": 1,
+      "max": 4
+    },
+    "luckyChance": 0.1,
+    "luckyMultiplier": 3
+  },
+  "sellBack": {
+    "_note": "Owned looks (colours, aura, shelves, voices) sell back for this share of their price. Free defaults and phrase packs can't be sold.",
+    "share": 0.75,
+    "categories": [
+      "theme",
+      "aura",
+      "shelf_style",
+      "voice"
+    ]
   }
 }

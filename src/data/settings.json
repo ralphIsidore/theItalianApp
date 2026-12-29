@@ -136,18 +136,18 @@
     "_note": "Every number the app's rules use. Change here, never in code. A change can be applied to history by recounting from practice_events.",
     "mastery": {
       "word": {
-        "familiarAtPoints": 5,
+        "familiarAtPoints": 3,
         "masteredAtPoints": 10,
         "pointsPerHit": 1.0
       },
       "phrase": {
-        "familiarAtPoints": 5,
+        "familiarAtPoints": 3,
         "masteredAtPoints": 10,
         "pointsPerHit": 0.5,
         "unlockByComponents": true
       },
       "idiom": {
-        "familiarAtPoints": 5,
+        "familiarAtPoints": 3,
         "masteredAtPoints": 10,
         "pointsPerHit": 0.5,
         "unlockByComponents": false

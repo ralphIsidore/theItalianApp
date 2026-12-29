@@ -99,6 +99,7 @@ pub fn reveal_for(reward: &BoxReward) -> Reveal {
 
 /// Play the reveal for what a box just gave.
 pub fn show_reward(reward: &BoxReward) {
+    crate::sfx::play(crate::sfx::Cue::Reveal);
     *REVEAL.write() = Some(reveal_for(reward));
 }
 

@@ -144,6 +144,18 @@ pub fn MarketScreen() -> Element {
             market.reload(app);
             return;
         }
+        // selling a look back (75%)
+        if let Some(item) = key.strip_prefix("sell:") {
+            let paid = store::write(|tx| data::sell_back(tx, item)).unwrap_or(0);
+            if paid > 0 {
+                crate::coin_burst::show(paid, "Sold back");
+                flash.set(Some(theme.t("Sold back for {n} coins").replace("{n}", &paid.to_string())));
+            }
+            refresh_palette();
+            app.refresh_after_practice();
+            market.reload(app);
+            return;
+        }
         let line = match store::write(|tx| data::buy(tx, &key)) {
             Some(BuyResult::Opened(reward)) => {
                 crate::loot_reveal::show_reward(&reward);
@@ -654,6 +666,16 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
     };
     let can_buy = item.on_sale && !item.owned && coins >= item.price;
     let (buy_key, pin_key, use_key) = (item.key.clone(), item.key.clone(), item.key.clone());
+    // owned looks can be sold back for 75%: tap Sell, then again to confirm
+    let sell_for = crate::store::read(|c| Ok(data::sell_price(c, &item.key))).flatten();
+    let mut confirm_sell = use_signal(|| false);
+    let sell_key = format!("sell:{}", item.key);
+    let sell_label = match sell_for {
+        Some(n) if confirm_sell() => theme.t("Sell for {n}?").replace("{n}", &n.to_string()),
+        Some(n) => theme.t("Sell · {n}").replace("{n}", &n.to_string()),
+        None => String::new(),
+    };
+    let sell_tone = if confirm_sell() { Tone::Coral } else { Tone::Neutral };
     let switchable = item.owned && !item.active && data::is_look(&item.category);
     let owned_label = if item.active { theme.t("In use") } else { theme.t("Owned") };
     let pin_label = if item.pinned { theme.t("Unpin") } else { theme.t("Pin") };
@@ -677,6 +699,22 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
                             active: item.pinned,
                             aria_label: pin_label,
                             onclick: move |_| on_pin.call(pin_key.clone()),
+                        }
+                    }
+                    if sell_for.is_some() {
+                        Button {
+                            label: sell_label,
+                            size: Size::Sm,
+                            variant: ButtonVariant::Ghost,
+                            tone: sell_tone,
+                            onclick: move |_| {
+                                if confirm_sell() {
+                                    confirm_sell.set(false);
+                                    on_buy.call(sell_key.clone());
+                                } else {
+                                    confirm_sell.set(true);
+                                }
+                            },
                         }
                     }
                     if switchable {

@@ -52,18 +52,56 @@ pub fn RoundReward(
     // count the round once, and cheer
     let box_earned = use_hook(move || {
         speech::say(if great { "Fantastico!" } else { "Ben fatto!" });
+        if great {
+            crate::sfx::play(crate::sfx::Cue::Fanfare);
+        }
         // a box drops at random, more likely after a great round
-        let earned = store::write(|tx| market::finish_round(tx, great)).unwrap_or(false);
+        let outcome = store::write(|tx| market::finish_round(tx, great)).unwrap_or_default();
         // today's practice may have grown the streak: the aura can brighten
         refresh_palette();
-        earned
+        (outcome.box_earned, outcome.coins, outcome.lucky)
+    });
+    let (box_earned, round_coins, lucky) = box_earned;
+
+    // first a beat to see the round finish (the bar fills, ROUND COMPLETE),
+    // then the results rise in, the XP counts up and the coins fly
+    let mut intro = use_signal(|| true);
+    let mut xp_shown = use_signal(|| 0u32);
+    let xp_total = xp.round() as u32;
+    use_hook(move || {
+        let (tx, mut rx) = futures_channel::mpsc::unbounded::<u32>();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1400));
+            let _ = tx.unbounded_send(u32::MAX);
+            // 28 steps of the count, easing out
+            for step in 1..=28u32 {
+                std::thread::sleep(std::time::Duration::from_millis(35));
+                let t = step as f32 / 28.0;
+                let eased = 1.0 - (1.0 - t).powi(3);
+                if tx.unbounded_send((eased * xp_total as f32).round() as u32).is_err() {
+                    break;
+                }
+            }
+        });
+        spawn(async move {
+            use futures_util::StreamExt;
+            while let Some(v) = rx.next().await {
+                if v == u32::MAX {
+                    intro.set(false);
+                    let label = if lucky { "Lucky! ×3 coins" } else if great { "Great round!" } else { "Round complete" };
+                    crate::coin_burst::show(round_coins + coins, label);
+                } else {
+                    xp_shown.set(v);
+                }
+            }
+        });
     });
     let mut opened = use_signal(|| None::<String>);
     let waiting = store::read(|c| Ok(market::boxes_waiting(c))).unwrap_or(0);
 
     let headline = if great { theme.t("Amazing!") } else { theme.t("Well done!") };
-    let xp_line = format!("+{} XP", xp.round() as u32);
-    let coins_line = format!("+{}", coins);
+    let xp_line = format!("+{}", xp_shown());
+    let coins_line = format!("+{}", coins + round_coins);
     let box_title = if box_earned { theme.t("You earned a loot box!") } else { theme.t("Loot boxes") };
     let box_line = if waiting > 0 {
         theme.t("{n} waiting to be opened").replace("{n}", &waiting.to_string())
@@ -81,8 +119,24 @@ pub fn RoundReward(
         }
     };
 
+    if intro() {
+        let splash_title = if great { theme.t("PERFECT ROUND") } else { theme.t("ROUND COMPLETE") };
+        return rsx! {
+            style { {REWARD_CSS} }
+            div { class: format!("min-h-full flex flex-col items-center justify-center gap-6 px-8 {} {}", theme.bg(), theme.text()),
+                div { class: "rw-burst", Sparkles { class: "size-16 text-amber-300" } }
+                h2 { class: "rw-title text-3xl font-black tracking-[0.2em] text-center", "{splash_title}" }
+                div { class: format!("w-full h-5 rounded-full overflow-hidden {}", theme.track()),
+                    div { class: "rw-fill h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-amber-400" }
+                }
+                p { class: format!("rw-score text-lg font-bold {}", theme.muted()), "{score}" }
+            }
+        };
+    }
+
     rsx! {
-        div { class: format!("min-h-full pb-28 {} {}", theme.bg(), theme.text()),
+        style { {REWARD_CSS} }
+        div { class: format!("rw-rise min-h-full pb-28 {} {}", theme.bg(), theme.text()),
             ScreenHeader {
                 title: theme.t("Round done"),
                 kicker: game,
@@ -98,19 +152,18 @@ pub fn RoundReward(
                     span { class: format!("animate-pulse {}", theme.tone(Tone::Gold).fg), Sparkles { class: "size-10" } }
                     h2 { class: "text-3xl font-extrabold", "{headline}" }
                     p { class: format!("text-sm {}", theme.muted()), "{score}" }
-                    div { class: "flex items-center gap-3 mt-2",
-                        if coins > 0 {
-                            span { class: "animate-bounce",
-                                Pill {
-                                    label: "",
-                                    value: coins_line,
-                                    icon: rsx! { Coins { class: "size-4" } },
-                                    tone: Tone::Gold,
-                                    size: Size::Lg,
-                                }
-                            }
+                    div { class: "grid grid-cols-2 gap-3 w-full mt-3",
+                        div { class: "rw-tile flex flex-col items-center gap-1 rounded-2xl py-4 border border-sky-400/40 bg-sky-500/10",
+                            span { class: "text-4xl font-black tabular-nums text-sky-300", "{xp_line}" }
+                            span { class: "text-xs font-bold tracking-widest text-sky-200/80", "XP" }
                         }
-                        Pill { label: "", value: xp_line, tone: Tone::Blue, size: Size::Lg }
+                        div { class: "rw-tile rw-tile2 flex flex-col items-center gap-1 rounded-2xl py-4 border border-amber-400/40 bg-amber-500/10",
+                            span { class: "flex items-center gap-2 text-4xl font-black tabular-nums text-amber-300",
+                                Coins { class: "size-7" }
+                                "{coins_line}"
+                            }
+                            span { class: "text-xs font-bold tracking-widest text-amber-200/80", {theme.t("COINS")} }
+                        }
                     }
                 }
 
@@ -169,3 +222,18 @@ pub fn RoundReward(
         }
     }
 }
+
+const REWARD_CSS: &str = r#"
+.rw-burst { animation: rw-burst 0.7s cubic-bezier(.2,1.6,.4,1) both; filter: drop-shadow(0 0 18px rgba(252,211,77,0.8)); }
+@keyframes rw-burst { 0% { transform: scale(0) rotate(-90deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+.rw-title { animation: rw-title 0.6s 0.15s ease-out both; text-shadow: 0 0 18px rgba(252,211,77,0.55); }
+@keyframes rw-title { 0% { letter-spacing: 0.6em; opacity: 0; filter: blur(6px); } 100% { letter-spacing: 0.2em; opacity: 1; filter: blur(0); } }
+.rw-fill { width: 0; animation: rw-fill 0.9s 0.2s cubic-bezier(.3,.9,.3,1) forwards; box-shadow: 0 0 20px rgba(252,211,77,0.7); }
+@keyframes rw-fill { from { width: 85%; } to { width: 100%; } }
+.rw-score { animation: rw-up 0.5s 0.6s ease-out both; }
+.rw-rise { animation: rw-up 0.45s ease-out both; }
+.rw-tile { animation: rw-pop 0.5s 0.15s cubic-bezier(.2,1.6,.4,1) both; }
+.rw-tile2 { animation-delay: 0.3s; }
+@keyframes rw-up { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rw-pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+"#;
