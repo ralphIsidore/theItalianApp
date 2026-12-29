@@ -9,7 +9,9 @@
 //!
 //! progress::settle_shelves calls `queue` (inside its transaction); the
 //! `ShelfParty` component, mounted once in App, checks for queued ones every
-//! second or so and plays them one at a time. Tap to skip ahead.
+//! second or so and plays them one at a time. It stays on screen until you
+//! tap, so there's time to take it in: a tap during the build-up shows
+//! everything at once, the next tap closes it.
 
 use dioxus::prelude::*;
 use icons::{Gift, Library};
@@ -87,10 +89,10 @@ pub fn next_party() -> Option<Party> {
     .flatten()
 }
 
-/// Steps of the show, 100 ms each.
+/// Steps of the show, 100 ms each. After READY_AT it waits for your tap.
 const COIN_AT: u32 = 14;
 const NEXT_AT: u32 = 40;
-const END_AT: u32 = 75;
+const READY_AT: u32 = 50;
 
 /// The look: a glowing "system" panel. A beam of light drops, a shockwave
 /// rings out with a short screen shake, sparks rise, and the panel's title
@@ -136,15 +138,15 @@ pub fn ShelfParty() -> Element {
             let mut idle = 0u32;
             while rx.next().await.is_some() {
                 if party.peek().is_some() {
-                    let s = *step.peek() + 1;
-                    step.set(s);
-                    if s == COIN_AT {
-                        let coins = party.peek().clone().map(|p| p.coins).unwrap_or(0);
-                        crate::coin_burst::show(coins, "Shelf complete");
-                    }
-                    if s >= END_AT {
-                        party.set(None);
-                        step.set(0);
+                    // the show builds up, then holds until you tap
+                    let now = *step.peek();
+                    if now < READY_AT {
+                        let s = now + 1;
+                        step.set(s);
+                        if s == COIN_AT {
+                            let coins = party.peek().clone().map(|p| p.coins).unwrap_or(0);
+                            crate::coin_burst::show(coins, "Shelf complete");
+                        }
                     }
                 } else {
                     // check the queue about once a second
@@ -190,17 +192,20 @@ pub fn ShelfParty() -> Element {
         })
         .collect();
     let skip = move |_: MouseEvent| {
-        // tap: to the next part, then away
+        // tap during the build-up: show it all at once; once it's all there: close
         let now = *step.peek();
-        if now < COIN_AT {
-            step.set(COIN_AT - 1);
-        } else if now < NEXT_AT {
-            step.set(NEXT_AT - 1);
+        if now < READY_AT {
+            if now < COIN_AT {
+                let coins = party.peek().clone().map(|p| p.coins).unwrap_or(0);
+                crate::coin_burst::show(coins, "Shelf complete");
+            }
+            step.set(READY_AT);
         } else {
             party.set(None);
             step.set(0);
         }
     };
+    let ready = s >= READY_AT;
     let panel = "relative w-full max-w-sm px-7 py-8 flex flex-col items-center gap-3 text-center bg-slate-950/90 border border-sky-400/70";
     let panel_style = "animation: sp-panel 0.6s cubic-bezier(.2,.9,.3,1.2) 0.25s both, sp-glow 2s ease-in-out 0.9s infinite; background-image: repeating-linear-gradient(0deg, rgba(56,189,248,0.06) 0 2px, transparent 2px 4px); animation-composition: replace;";
 
@@ -273,7 +278,9 @@ pub fn ShelfParty() -> Element {
                     }
                 }
             }
-            p { class: "absolute bottom-10 text-[10px] uppercase tracking-[0.3em] text-sky-200/50", {theme.t("Tap to continue")} }
+            if ready {
+                p { class: "absolute bottom-10 text-xs font-bold uppercase tracking-[0.3em] text-sky-200 animate-pulse", {theme.t("Tap to continue")} }
+            }
         }
     }
 }

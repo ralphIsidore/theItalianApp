@@ -5,7 +5,10 @@
 //!   play here, with their Italian subtitles under the picture if there's an
 //!   .srt/.vtt next to the file.
 //! * Add a link: YouTube links play in the embedded YouTube player; other
-//!   links open in the browser.
+//!   links open in the browser. Any link can open in Stream (the app's own
+//!   browser), which listens along.
+//! * Stream (stream.rs): a real browser inside the app, with the words
+//!   written down as they're heard.
 //! * Listening along: while your own file plays, the subtitle lines that go by
 //!   are saved as words you heard (exposure, never practice).
 //! * No subtitles? Whisper can listen to your file and write them
@@ -16,7 +19,7 @@
 //!   links included.
 
 use dioxus::prelude::*;
-use icons::{ChevronLeft, ExternalLink, FileText, Film, FolderPlus, Link, Pencil, Plus, Trash2};
+use icons::{ChevronLeft, ExternalLink, FileText, Film, FolderPlus, Link, Pencil, Plus, Trash2, TvMinimalPlay};
 
 use super::VideoItem;
 use crate::app_data::use_app_data;
@@ -26,6 +29,11 @@ use crate::permissions;
 use crate::songs::FoundFolder;
 use crate::store;
 use crate::videos::{self, EpisodeReport, Heard};
+
+// Stream lives in pages/media/stream.rs, beside this file.
+#[path = "stream.rs"]
+mod stream_page;
+pub use stream_page::{StreamPage, STREAM_OPEN};
 
 /// Put a number into a translated line such as "Your videos · {n}".
 fn fill(template: &str, n: u32) -> String {
@@ -66,6 +74,20 @@ pub fn VideoPage() -> Element {
     let mut link = use_signal(String::new);
     let mut name = use_signal(String::new);
     let mut notice = use_signal(|| None::<String>);
+    // picking several videos to delete at once
+    let mut selecting = use_signal(|| false);
+    let mut picked = use_signal(std::collections::BTreeSet::<String>::new);
+    let mut confirm_many = use_signal(|| false);
+
+    // Stream: the real browser, listening along (stream.rs)
+    if let Some(start) = STREAM_OPEN() {
+        return rsx! {
+            StreamPage {
+                start,
+                on_close: move |_| *STREAM_OPEN.write() = None,
+            }
+        };
+    }
 
     if let Some(video_id) = watching() {
         return rsx! {
@@ -91,7 +113,15 @@ pub fn VideoPage() -> Element {
     }
 
     let videos = data.videos.read().clone();
+    let all_ids: Vec<String> = videos.iter().map(|v| v.id.clone()).collect();
     let scores = store::read(videos::latest_scores).unwrap_or_default();
+    let owned_ids: std::collections::HashSet<String> = store::write(|tx| {
+        crate::shop::ensure(tx)?;
+        let mut q = tx.prepare("SELECT video_id FROM video_owned")?;
+        let ids = q.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    })
+    .unwrap_or_default();
     let count = videos.len() as u32;
 
     let mut save = move || {
@@ -118,6 +148,13 @@ pub fn VideoPage() -> Element {
         theme.line(),
         theme.text()
     );
+    let select_label = if selecting() { theme.t("Done") } else { theme.t("Select") };
+    let picked_line = theme.t("{n} selected").replace("{n}", &picked.read().len().to_string());
+    let delete_many_label = if confirm_many() {
+        theme.t("Tap again to remove {n}").replace("{n}", &picked.read().len().to_string())
+    } else {
+        theme.t("Remove").to_string()
+    };
     let link_label = if adding() == Adding::Link { theme.t("Cancel") } else { theme.t("Add link") };
 
     rsx! {
@@ -132,11 +169,75 @@ pub fn VideoPage() -> Element {
                     onclick: move |_| adding.set(Adding::Files),
                 }
                 Button {
+                    label: theme.t("Stream"),
+                    icon: rsx! { TvMinimalPlay { class: "size-4" } },
+                    tone: Tone::Blue,
+                    size: Size::Sm,
+                    onclick: move |_| *STREAM_OPEN.write() = Some(String::new()),
+                }
+                Button {
                     label: link_label,
                     icon: rsx! { Plus { class: "size-4" } },
                     variant: ButtonVariant::Outline,
                     size: Size::Sm,
                     onclick: move |_| adding.set(if adding() == Adding::Link { Adding::No } else { Adding::Link }),
+                }
+                if count > 0 {
+                    Button {
+                        label: select_label,
+                        variant: ButtonVariant::Ghost,
+                        size: Size::Sm,
+                        onclick: move |_| {
+                            selecting.set(!selecting());
+                            picked.write().clear();
+                            confirm_many.set(false);
+                        },
+                    }
+                }
+            }
+            if selecting() {
+                div { class: format!("flex items-center gap-2 rounded-2xl px-3 py-2 {}", theme.surface()),
+                    span { class: "text-sm font-semibold flex-1", "{picked_line}" }
+                    button {
+                        class: format!("text-xs underline {}", theme.muted()),
+                        onclick: move |_| {
+                            let all: std::collections::BTreeSet<String> = all_ids.iter().cloned().collect();
+                            let everything = picked.read().len() == all.len();
+                            picked.set(if everything { Default::default() } else { all });
+                            confirm_many.set(false);
+                        },
+                        {theme.t("All / none")}
+                    }
+                    Button {
+                        label: delete_many_label,
+                        icon: rsx! { Trash2 { class: "size-4" } },
+                        tone: Tone::Coral,
+                        size: Size::Sm,
+                        disabled: picked.read().is_empty(),
+                        onclick: move |_| {
+                            if !confirm_many() {
+                                confirm_many.set(true);
+                            } else {
+                                let ids: Vec<String> = picked.read().iter().cloned().collect();
+                                // the files stay on the phone; the app forgets them, their words and scores
+                                store::write(|tx| {
+                                    crate::shop::ensure(tx)?;
+                                    for id in &ids {
+                                        videos::forget(tx, id)?;
+                                        tx.execute("DELETE FROM video_unlocks WHERE video_id = ?1", rusqlite::params![id])?;
+                                        tx.execute("DELETE FROM video_owned WHERE video_id = ?1", rusqlite::params![id])?;
+                                        library::delete_video(tx, id)?;
+                                    }
+                                    Ok(())
+                                });
+                                notice.set(Some(theme.t("Removed {n} videos. The files are still on your phone.").replace("{n}", &ids.len().to_string())));
+                                picked.write().clear();
+                                confirm_many.set(false);
+                                selecting.set(false);
+                                data.refresh_after_media();
+                            }
+                        },
+                    }
                 }
             }
 
@@ -190,11 +291,42 @@ pub fn VideoPage() -> Element {
 
             div { class: "grid grid-cols-2 gap-3",
                 for video in videos {
-                    VideoTile {
-                        key: "{video.id}",
-                        score: scores.get(&video.id).copied(),
-                        video,
-                        on_open: move |id: String| watching.set(Some(id)),
+                    if selecting() {
+                        div {
+                            key: "sel-{video.id}",
+                            class: if picked.read().contains(&video.id) { "relative rounded-2xl ring-4 ring-pink-500" } else { "relative rounded-2xl opacity-70" },
+                            onclick: {
+                                let id = video.id.clone();
+                                move |_| {
+                                    let mut set = picked.write();
+                                    if !set.remove(&id) {
+                                        set.insert(id.clone());
+                                    }
+                                    confirm_many.set(false);
+                                }
+                            },
+                            // a layer over the tile, so a tap selects instead of opening
+                            div { class: "absolute inset-0 z-10 flex items-start justify-end p-2",
+                                span {
+                                    class: if picked.read().contains(&video.id) { "size-7 rounded-full bg-pink-500 text-white flex items-center justify-center font-bold" } else { "size-7 rounded-full border-2 border-white/80 bg-black/40" },
+                                    if picked.read().contains(&video.id) { "✓" }
+                                }
+                            }
+                            VideoTile {
+                                score: scores.get(&video.id).copied(),
+                                owned: owned_ids.contains(&video.id),
+                                video: video.clone(),
+                                on_open: move |_: String| {},
+                            }
+                        }
+                    } else {
+                        VideoTile {
+                            key: "{video.id}",
+                            score: scores.get(&video.id).copied(),
+                            owned: owned_ids.contains(&video.id),
+                            video,
+                            on_open: move |id: String| watching.set(Some(id)),
+                        }
                     }
                 }
             }
@@ -203,9 +335,10 @@ pub fn VideoPage() -> Element {
 }
 
 #[component]
-fn VideoTile(video: VideoItem, score: Option<u32>, on_open: EventHandler<String>) -> Element {
+fn VideoTile(video: VideoItem, score: Option<u32>, owned: bool, on_open: EventHandler<String>) -> Element {
     let theme = use_theme();
     let place = if video.origin == "imported" { theme.t("On your phone").to_string() } else { video.site.clone().unwrap_or_default() };
+    let place = if owned { format!("{place} · {}", theme.t("Yours")) } else { place };
     let meta = match score {
         Some(s) => format!("{place} · {s}%"),
         None => place,
@@ -393,6 +526,26 @@ setInterval(() => {
 await new Promise(() => {});
 "#;
 
+/// How much of the screen Android's video player takes.
+const NATIVE_PERCENT: i32 = 36;
+
+/// Pause your file, in whichever player it's playing.
+fn pause_video(native: bool) {
+    if native {
+        crate::android_bridge::video_pause();
+    } else {
+        let _ = document::eval("document.getElementById('ep-video')?.pause()");
+    }
+}
+
+fn play_video(native: bool) {
+    if native {
+        crate::android_bridge::video_play();
+    } else {
+        let _ = document::eval("document.getElementById('ep-video')?.play()");
+    }
+}
+
 fn saved_position(id: &str) -> f64 {
     store::read(|c| c.query_row("SELECT position_sec FROM videos WHERE id = ?1", rusqlite::params![id], |r| r.get(0))).unwrap_or(0.0)
 }
@@ -421,32 +574,78 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
     let mut pasting = use_signal(|| false);
     let mut paste_text = use_signal(String::new);
     let mut note = use_signal(|| None::<String>);
+    // watch time (shop.rs): which minutes are yours; the lock panel when you reach one that isn't
+    let watch_id = video_id.clone();
+    let mut watch = use_signal(move || crate::shop::watch_state(&watch_id));
+    let mut gate = use_signal(|| None::<(u32, u32)>);
+    // Android's own player (MKV, surround sound): playing in it, and what went wrong
+    let mut native = use_signal(|| false);
+    let mut native_problem = use_signal(|| None::<String>);
+    use_drop(crate::android_bridge::video_close);
 
     let Some(video) = data.videos.read().iter().find(|v| v.id == video_id).cloned() else {
         return rsx! {};
     };
     let is_file = video.origin == "imported";
 
-    // your own file: resume, then follow along
+    // your own file: resume, then follow along. Android's own player first
+    // (MKV and surround sound work there); the page's player if it's missing.
     let follow_id = video_id.clone();
+    let follow_path = video.location.clone();
     use_hook(move || {
         if !is_file {
             return;
         }
         let resume = saved_position(&follow_id);
-        let _ = document::eval(&format!(
-            "const v = document.getElementById('ep-video'); if (v) {{ v.addEventListener('loadedmetadata', () => {{ v.currentTime = {resume}; }}, {{ once: true }}); }}"
-        ));
         let id = follow_id.clone();
+        let opened = crate::android_bridge::video_open(&follow_path, NATIVE_PERCENT, (resume * 1000.0) as i32);
+        if opened.is_ok() {
+            native.set(true);
+        } else {
+            let _ = document::eval(&format!(
+                "const v = document.getElementById('ep-video'); if (v) {{ v.addEventListener('loadedmetadata', () => {{ v.currentTime = {resume}; }}, {{ once: true }}); }}"
+            ));
+        }
+        let use_native = opened.is_ok();
         spawn(async move {
-            let mut poll = document::eval(POLL_JS);
             let mut ticks = 0u32;
-            while let Ok(v) = poll.recv::<Vec<f64>>().await {
-                if v.len() != 3 {
-                    continue;
-                }
-                let ms = (v[0] * 1000.0) as u32;
+            let mut shown_line = String::new();
+            // one look at where the video is: (seconds in, length in seconds)
+            let mut on_tick = move |at: f64, length: f64| {
+                let ms = (at * 1000.0) as u32;
                 now_ms.set(ms);
+                // reached a minute that isn't unlocked: spare minutes if allowed, else the lock panel
+                let total = (length / 60.0).ceil() as u32;
+                let minute = (at / 60.0) as u32;
+                let locked = {
+                    let w = watch.peek();
+                    total > 0 && !w.owned && minute < total && !w.unlocked.contains(&minute)
+                };
+                if locked && gate.peek().is_none() {
+                    let use_bag = crate::shop::spare_minutes_auto() && watch.peek().bag > 0;
+                    let auto = use_bag && crate::shop::unlock(&id, minute, total, 10, crate::shop::PayWith::Bag).is_ok();
+                    watch.set(crate::shop::watch_state(&id));
+                    if !auto || !watch.peek().unlocked.contains(&minute) {
+                        pause_video(use_native);
+                        if use_native {
+                            crate::android_bridge::video_leave_full();
+                        }
+                        gate.set(Some((minute, total)));
+                    }
+                }
+                // subtitles on the picture (Android's player)
+                if use_native {
+                    let line = if *subs_on.peek() {
+                        let c = cues.peek();
+                        videos::cue_at(&c, ms).map(|i| c[i].text.clone()).unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    if line != shown_line {
+                        crate::android_bridge::video_subtitle(&line);
+                        shown_line = line;
+                    }
+                }
                 // the lines that just went by: words you heard
                 let new_text = heard.write().take_new(&cues.peek(), ms);
                 if !new_text.is_empty() {
@@ -459,10 +658,38 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
                 if ticks % 33 == 0 {
                     let text = std::mem::take(&mut *pending.write());
                     videos::record_heard(&id, &text);
-                    let finished = v[1] > 0.0 && v[0] >= v[1] - 5.0;
-                    store::write(|tx| library::save_video_position(tx, &id, v[0], finished));
+                    let finished = length > 0.0 && at >= length - 5.0;
+                    store::write(|tx| library::save_video_position(tx, &id, at, finished));
                     if !text.is_empty() {
                         report.set(store::read(|c| videos::report(c, &id)).unwrap_or_default());
+                    }
+                }
+            };
+
+            if use_native {
+                let (tx, mut rx) = futures_channel::mpsc::unbounded::<()>();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    if tx.unbounded_send(()).is_err() {
+                        break;
+                    }
+                });
+                use futures_util::StreamExt;
+                while rx.next().await.is_some() {
+                    while let Some(ev) = crate::android_bridge::video_event() {
+                        if let Some(code) = ev.strip_prefix("error:") {
+                            native_problem.set(Some(code.to_string()));
+                        }
+                    }
+                    if let Some((pos, len, _playing)) = crate::android_bridge::video_state() {
+                        on_tick(pos as f64 / 1000.0, len as f64 / 1000.0);
+                    }
+                }
+            } else {
+                let mut poll = document::eval(POLL_JS);
+                while let Ok(v) = poll.recv::<Vec<f64>>().await {
+                    if v.len() == 3 {
+                        on_tick(v[0], v[1]);
                     }
                 }
             }
@@ -510,7 +737,8 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
         let text = std::mem::take(&mut *pending.write());
         videos::record_heard(&close_id, &text);
         if is_file {
-            let _ = document::eval("document.getElementById('ep-video')?.pause()");
+            pause_video(*native.peek());
+            crate::android_bridge::video_close();
         }
         if !heard.peek().0.is_empty() || (!is_file && !report.peek().words.is_empty()) {
             videos::save_score(&close_id);
@@ -519,6 +747,20 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
     };
 
     let whisper_id = video.id.clone();
+    let stream_url = video.location.clone();
+    let gate_id = video.id.clone();
+    let native_gate_id = video.id.clone();
+    // minutes unlocked ahead of where you are
+    let ahead = {
+        let w = watch.read();
+        let from = now_ms() / 60_000;
+        (from..from + 600).take_while(|m| w.unlocked.contains(m)).count() as u32
+    };
+    let watch_line = if watch.read().owned {
+        theme.t("Yours: watch it any time").to_string()
+    } else {
+        theme.t("{n} min unlocked ahead · {b} spare in your bag").replace("{n}", &ahead.to_string()).replace("{b}", &watch.read().bag.to_string())
+    };
     let paste_id = video.id.clone();
     let save_paste = move |_: MouseEvent| {
         match videos::save_pasted(&paste_id, &paste_text()) {
@@ -541,16 +783,56 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
 
     rsx! {
         div { class: format!("fixed inset-0 z-50 overflow-y-auto {} {}", theme.bg(), theme.text()),
+            // Android's player sits over this space
+            if native() {
+                div { style: format!("height: {NATIVE_PERCENT}vh") }
+            }
             ScreenHeader {
                 title: video.title.clone(),
                 kicker,
                 size: Size::Sm,
-                sticky: true,
+                sticky: !native(),
                 on_back: close,
             }
             div { class: "px-4 pb-28 flex flex-col gap-4",
-                if is_file {
-                    div { class: "flex flex-col overflow-hidden rounded-2xl bg-black",
+                if is_file && native() {
+                    if let Some((m , t)) = gate() {
+                        div { class: "relative h-72 rounded-2xl overflow-hidden",
+                            crate::shop::WatchGate {
+                                video_id: video.id.clone(),
+                                minute: m,
+                                total: t,
+                                on_unlocked: move |_| {
+                                    watch.set(crate::shop::watch_state(&native_gate_id));
+                                    gate.set(None);
+                                    play_video(true);
+                                },
+                            }
+                        }
+                    }
+                    if let Some(code) = native_problem() {
+                        Card {
+                            tone: Tone::Coral,
+                            variant: CardVariant::Tinted,
+                            size: Size::Sm,
+                            title: theme.t("Android couldn't play this file"),
+                            subtitle: theme.t("Its picture or sound format may not work on this phone (code {c}).").replace("{c}", &code),
+                        }
+                    }
+                } else if is_file {
+                    div { class: "relative flex flex-col overflow-hidden rounded-2xl bg-black",
+                        if let Some((m , t)) = gate() {
+                            crate::shop::WatchGate {
+                                video_id: video.id.clone(),
+                                minute: m,
+                                total: t,
+                                on_unlocked: move |_| {
+                                    watch.set(crate::shop::watch_state(&gate_id));
+                                    gate.set(None);
+                                    play_video(false);
+                                },
+                            }
+                        }
                         video {
                             id: "ep-video",
                             class: "w-full",
@@ -568,6 +850,9 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
                             }
                         }
                     }
+                }
+                if is_file {
+                    p { class: format!("text-xs text-center {}", theme.muted()), "{watch_line}" }
                     if has_timed {
                         Button {
                             label: subs_label,
@@ -597,6 +882,16 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
                 }
 
                 if !is_file {
+                    Button {
+                        label: theme.t("Watch in Stream and listen along"),
+                        icon: rsx! { TvMinimalPlay { class: "size-4" } },
+                        tone: Tone::Blue,
+                        full_width: true,
+                        onclick: move |_| {
+                            *STREAM_OPEN.write() = Some(stream_url.clone());
+                            on_close.call(());
+                        },
+                    }
                     a { class: open_class, href: video.location.clone(), target: "_blank", rel: "noopener",
                         ExternalLink { class: "size-4" }
                         {open_label}
@@ -718,7 +1013,7 @@ fn VideoPlayer(video_id: String, on_close: EventHandler<()>) -> Element {
 
 /// How much of the episode you understood, and its words by where you stand.
 #[component]
-fn EpisodeWords(report: EpisodeReport, is_file: bool, on_add: EventHandler<MouseEvent>) -> Element {
+pub fn EpisodeWords(report: EpisodeReport, is_file: bool, on_add: EventHandler<MouseEvent>) -> Element {
     let theme = use_theme();
     let new_words: Vec<(String, u32)> = report.new_words().iter().map(|w| (w.text.clone(), w.count)).collect();
     let learning: Vec<(String, u32)> = report.learning().iter().map(|w| (w.text.clone(), w.count)).collect();

@@ -39,6 +39,11 @@ pub struct MadeSong {
     pub sung: bool,
 }
 
+/// One song made for you, by id.
+pub fn made_song(id: &str) -> Option<MadeSong> {
+    store::read(made_songs).unwrap_or_default().into_iter().find(|s| s.id == id)
+}
+
 pub fn made_songs(conn: &Connection) -> Result<Vec<MadeSong>> {
     let mut q = conn.prepare(
         "SELECT s.id, s.title, s.audio_sound_id IS NOT NULL,
@@ -155,6 +160,7 @@ pub fn save_written(title: &str, lines: &[String], words: &[(String, String)]) -
 
 pub fn delete_made(id: &str) {
     store::write(|tx| {
+        crate::music_library::forget_song(tx, id)?;
         tx.execute("DELETE FROM media_terms WHERE media_type = 'song' AND media_id = ?1", params![id])?;
         tx.execute("DELETE FROM songs WHERE id = ?1 AND origin = 'generated'", params![id])?;
         Ok(())
@@ -222,6 +228,7 @@ pub fn MadeForYou() -> Element {
     let mut writing = use_signal(|| Writing::Idle);
     let mut reading = use_signal(|| None::<MadeSong>);
     let mut has_key = use_signal(|| fal_key().is_some());
+    let mut song_paid = use_signal(|| 0u32);
 
     let story_settings = settings.read().models.get(ModelKind::Stories).clone();
     let needs_writer = crate::downloads::needs_download(ModelKind::Stories, &story_settings);
@@ -239,10 +246,12 @@ pub fn MadeForYou() -> Element {
         };
     }
 
-    let write = move |_: MouseEvent| {
+    let write = move |paid: u32| {
+        song_paid.set(paid);
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(1);
         let words = store::read(|c| pick_words(c, seed)).unwrap_or_default();
         if words.len() < 4 {
+            crate::shop::refund(crate::shop::Item::SongWriting, paid);
             writing.set(Writing::Failed(theme.t("Learn a few more words first: a song needs at least 4 familiar words.").to_string()));
         } else {
         writing.set(Writing::Busy);
@@ -256,16 +265,21 @@ pub fn MadeForYou() -> Element {
                 Ok(answer) => {
                     let (title, lines) = parse_song(&answer);
                     if lines.iter().filter(|l| !l.is_empty()).count() < 4 {
+                        crate::shop::refund(crate::shop::Item::SongWriting, *song_paid.peek());
                         writing.set(Writing::Failed("the writer's song came out too short".into()));
                     } else if save_written(&title, &lines, &words).is_some() {
                         writing.set(Writing::Idle);
                         list.set(store::read(made_songs).unwrap_or_default());
                         crate::sfx::play(crate::sfx::Cue::Reveal);
                     } else {
+                        crate::shop::refund(crate::shop::Item::SongWriting, *song_paid.peek());
                         writing.set(Writing::Failed("couldn't save the song".into()));
                     }
                 }
-                Err(e) => writing.set(Writing::Failed(e)),
+                Err(e) => {
+                    crate::shop::refund(crate::shop::Item::SongWriting, *song_paid.peek());
+                    writing.set(Writing::Failed(e));
+                }
             }
         });
         }
@@ -298,13 +312,21 @@ pub fn MadeForYou() -> Element {
                         onclick: move |_| crate::downloads::open_settings_at(ModelKind::Stories),
                     }
                 } else {
-                    Button {
-                        label: write_label,
-                        icon: rsx! { Sparkles { class: "size-4" } },
-                        tone: Tone::Pink,
-                        full_width: true,
-                        disabled: busy,
-                        onclick: write,
+                    if busy {
+                        Button {
+                            label: write_label,
+                            icon: rsx! { Sparkles { class: "size-4" } },
+                            tone: Tone::Pink,
+                            full_width: true,
+                            disabled: true,
+                        }
+                    } else {
+                        crate::shop::PayButton {
+                            item: crate::shop::Item::SongWriting,
+                            label: write_label,
+                            tone: Tone::Pink,
+                            on_paid: write,
+                        }
                     }
                 }
                 if let Some(p) = problem {
@@ -409,7 +431,7 @@ fn FalKeyCard(has_key: bool, on_change: EventHandler<bool>) -> Element {
 
 /// A written song: its lyrics with emoji hints, the words it's built on.
 #[component]
-fn ReadSong(song: MadeSong, has_key: bool, on_close: EventHandler<()>) -> Element {
+pub fn ReadSong(song: MadeSong, has_key: bool, on_close: EventHandler<()>) -> Element {
     let theme = use_theme();
     let lines: Vec<String> = crate::songs::load_lyrics(&song.id).map(|l| l.lines.into_iter().map(|x| x.text).collect()).unwrap_or_default();
     let hints = crate::songs::line_pictures(&lines);
@@ -418,6 +440,8 @@ fn ReadSong(song: MadeSong, has_key: bool, on_close: EventHandler<()>) -> Elemen
     let rows: Vec<(usize, String, String)> = lines.iter().cloned().zip(hints).enumerate().map(|(i, (l, h))| (i, l, h)).collect();
     let words_line = song.words.join(" · ");
     let sing_id = song.id.clone();
+    let (like_id, add_id) = (song.id.clone(), song.id.clone());
+    let liked = store::read(|c| Ok(crate::music_library::liked_ids(c).contains(&song.id))).unwrap_or(false);
     let delete_id = song.id.clone();
     let delete_label = if confirm() { theme.t("Tap again to delete") } else { theme.t("Delete this song") };
     let sing_hint = if has_key { theme.t("Singing isn't switched on yet.") } else { theme.t("Singing needs a fal key, and isn't switched on yet.") };
@@ -426,7 +450,11 @@ fn ReadSong(song: MadeSong, has_key: bool, on_close: EventHandler<()>) -> Elemen
         div { class: format!("fixed inset-0 z-50 overflow-y-auto {} {}", theme.bg(), theme.text()),
             ScreenHeader { title: song.title.clone(), kicker: theme.t("Made for you"), size: Size::Sm, sticky: true, on_back: move |_| on_close.call(()) }
             div { class: "px-6 pb-28 flex flex-col gap-4 text-center",
-                p { class: format!("text-xs {}", theme.muted()), "{words_line}" }
+                div { class: "flex items-center justify-center gap-2",
+                    p { class: format!("text-xs {}", theme.muted()), "{words_line}" }
+                    crate::music_library::LikeButton { song_id: like_id, liked }
+                    crate::music_library::AddToPlaylist { song_id: add_id }
+                }
                 for (i , line , hint) in rows {
                     if line.is_empty() {
                         div { key: "{i}", class: "h-3" }

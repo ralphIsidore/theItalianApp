@@ -387,6 +387,16 @@ fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) ->
     let mut longer = use_signal(|| false);
     let mut topic = use_signal(|| None::<String>);
     let mut error = use_signal(|| None::<String>); // only for the pattern stories
+    // what this story cost (shop.rs); handed back if the writer fails
+    let mut story_paid = use_signal(|| 0u32);
+    use_effect(move || match job() {
+        StoryJob::Failed(_) if *story_paid.peek() > 0 => {
+            crate::shop::refund(crate::shop::Item::Story, *story_paid.peek());
+            story_paid.set(0);
+        }
+        StoryJob::Done(_) => story_paid.set(0),
+        _ => {}
+    });
     let writing = matches!(job(), StoryJob::Writing);
     let topics = use_hook(|| store::read(stories::topics).unwrap_or_default());
     let genres = use_hook(|| store::read(stories::genres).unwrap_or_else(stories::all_genres_open));
@@ -439,7 +449,7 @@ fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) ->
     // the model writes in the background (models.rs): up to three tries,
     // each checked word by word; the Books page opens the story when it's done
     let start_writer = writer.clone();
-    let create = move |_: MouseEvent| {
+    let mut create = move |_: ()| {
         let Some(root) = state::app_data_dir() else { return };
         error.set(None);
         start_writer.start(StoryRequest {
@@ -555,14 +565,24 @@ fn GenerateCard(on_close: EventHandler<()>, on_created: EventHandler<String>) ->
                     p { class: "whitespace-pre-wrap mt-1", "{text}" }
                 }
             }
-            if ready {
+            if ready && writing {
                 Button {
                     label: create_label,
                     icon: rsx! { WandSparkles { class: "size-4" } },
                     full_width: true,
-                    loading: writing,
-                    disabled: writing,
-                    onclick: create,
+                    loading: true,
+                    disabled: true,
+                }
+            } else if ready {
+                // stories cost coins, at a living price (shop.rs)
+                crate::shop::PayButton {
+                    item: crate::shop::Item::Story,
+                    label: create_label,
+                    tone: Tone::Purple,
+                    on_paid: move |paid: u32| {
+                        story_paid.set(paid);
+                        create(());
+                    },
                 }
             } else {
                 Button {

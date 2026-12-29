@@ -187,16 +187,34 @@ pub fn ListenForWords(target: Target, id: String, path: String, on_done: EventHa
 
     let start_id = id.clone();
     let start_path = path.clone();
-    let begin = move |_: MouseEvent| {
-        if let Some(dir) = model_ready(&model_id) {
-            problem.set(None);
-            told.set(false);
-            if start(target, &start_id, &start_path, dir).is_err() {
-                problem.set(Some(theme.t("Whisper is busy with something else. Try again when it's done.").to_string()));
+    // what this cost (shop.rs); handed back if Whisper fails
+    let mut paid_for = use_signal(|| 0u32);
+    let begin = move |paid: u32| {
+        paid_for.set(paid);
+        let started = match model_ready(&model_id) {
+            Some(dir) => {
+                problem.set(None);
+                told.set(false);
+                start(target, &start_id, &start_path, dir).is_ok()
             }
-            now.set(progress());
+            None => false,
+        };
+        if !started {
+            crate::shop::refund(crate::shop::Item::Whisper, paid);
+            paid_for.set(0);
+            problem.set(Some(theme.t("Whisper is busy with something else. Try again when it's done.").to_string()));
         }
+        now.set(progress());
     };
+    let refund_id = id.clone();
+    use_effect(move || {
+        if let Some(Progress { id: pid, state: JobState::Failed(_), .. }) = now() {
+            if pid == refund_id && *paid_for.peek() > 0 {
+                crate::shop::refund(crate::shop::Item::Whisper, *paid_for.peek());
+                paid_for.set(0);
+            }
+        }
+    });
 
     let status: Option<String> = match &mine {
         Some(Progress { state: JobState::Running, .. }) => {
@@ -237,13 +255,12 @@ pub fn ListenForWords(target: Target, id: String, path: String, on_done: EventHa
                     onclick: move |_| crate::downloads::open_settings_at(ModelKind::Transcription),
                 }
             } else if !running {
-                Button {
+                crate::shop::PayButton {
+                    item: crate::shop::Item::Whisper,
                     label: theme.t("Start listening"),
-                    icon: rsx! { Ear { class: "size-4" } },
                     tone: Tone::Purple,
-                    full_width: true,
                     disabled: other_running,
-                    onclick: begin,
+                    on_paid: begin,
                 }
             }
         }
@@ -610,76 +627,99 @@ fn session(path: &Path) -> Result<ort::session::Session, String> {
 
 const MAX_TOKENS: usize = 200;
 
+/// Whisper loaded and ready: give it up to 30 seconds of 16 kHz sound at a
+/// time. Used for whole files (below) and for Stream's live listening.
+pub struct Listener {
+    encoder: ort::session::Session,
+    decoder: ort::session::Session,
+    sp: Specials,
+    words: Detokenizer,
+}
+
+impl Listener {
+    pub fn open(model: &Path) -> Result<Self, String> {
+        let vocab = read_json(&model.join("vocab.json")).ok_or("Whisper's word list is missing")?;
+        let added = read_json(&model.join("added_tokens.json")).unwrap_or_default();
+        Ok(Listener {
+            sp: Specials::from_added(&added),
+            words: Detokenizer::new(&vocab),
+            encoder: session(&model.join("encoder.onnx"))?,
+            decoder: session(&model.join("decoder.onnx"))?,
+        })
+    }
+
+    /// The Italian lines in this piece of sound: (start ms, end ms, text),
+    /// times from the piece's start. Near silence and Whisper's filler for
+    /// music ("[Musica]", "Sottotitoli a cura di…") give nothing.
+    pub fn hear(&mut self, window: &[f32]) -> Result<Vec<(u32, u32, String)>, String> {
+        use ort::value::Tensor;
+
+        let loud = (window.iter().map(|x| x * x).sum::<f32>() / window.len().max(1) as f32).sqrt();
+        if loud < 0.003 {
+            return Ok(Vec::new());
+        }
+        let sp = &self.sp;
+        let mel = log_mel(window);
+        let input = Tensor::from_array(([1usize, N_MELS, FRAMES], mel)).map_err(|e| e.to_string())?;
+        let out = self.encoder.run(ort::inputs!["input_features" => input]).map_err(|e| format!("Whisper's encoder failed: {e}"))?;
+        let (_, hidden) = out[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+        let hidden: Vec<f32> = hidden.to_vec();
+        drop(out);
+        let width = hidden.len() / 1500;
+
+        let mut tokens: Vec<i64> = vec![sp.sot, sp.italian, sp.transcribe];
+        let prompt = tokens.len();
+        for _ in 0..MAX_TOKENS {
+            let n = tokens.len();
+            let ids = Tensor::from_array(([1usize, n], tokens.clone())).map_err(|e| e.to_string())?;
+            let states = Tensor::from_array(([1usize, 1500, width], hidden.clone())).map_err(|e| e.to_string())?;
+            let out = self
+                .decoder
+                .run(ort::inputs!["input_ids" => ids, "encoder_hidden_states" => states])
+                .map_err(|e| format!("Whisper's decoder failed: {e}"))?;
+            let (_, logits) = out[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            let vocab_size = logits.len() / n;
+            let mut last = logits[(n - 1) * vocab_size..].to_vec();
+            apply_rules(&mut last, &tokens[prompt..], sp);
+            let next = last
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(i, _)| i as i64)
+                .unwrap_or(sp.eot);
+            if next == sp.eot {
+                break;
+            }
+            tokens.push(next);
+            // stuck repeating the same few tokens: stop this window
+            if tokens.len() > prompt + 24 {
+                let tail = &tokens[tokens.len() - 12..];
+                if tail[..6] == tail[6..] {
+                    break;
+                }
+            }
+        }
+        Ok(segments(&tokens[prompt..], sp, &self.words).into_iter().filter(|(_, _, text)| !is_filler(text)).collect())
+    }
+}
+
+/// Whisper's filler for music or silence.
+pub fn is_filler(text: &str) -> bool {
+    let lower = text.trim().to_lowercase();
+    lower.is_empty() || lower.starts_with('[') || lower.starts_with('(') || lower.contains("sottotitoli")
+}
+
 /// Listen to a whole file. `report(done_sec, total_sec)` as it goes.
 pub fn transcribe_file(path: &Path, model: &Path, report: impl Fn(f64, f64)) -> Result<Vec<Cue>, String> {
-    use ort::value::Tensor;
-
-    let vocab = read_json(&model.join("vocab.json")).ok_or("Whisper's word list is missing")?;
-    let added = read_json(&model.join("added_tokens.json")).unwrap_or_default();
-    let sp = Specials::from_added(&added);
-    let words = Detokenizer::new(&vocab);
-    let mut encoder = session(&model.join("encoder.onnx"))?;
-    let mut decoder = session(&model.join("decoder.onnx"))?;
-
+    let mut listener = Listener::open(model)?;
     let mut cues: Vec<Cue> = Vec::new();
     let mut failure: Option<String> = None;
     read_windows(path, |window, start_sec, total_sec| {
         report(start_sec, total_sec);
-        // near silence: nothing to write
-        let loud = (window.iter().map(|x| x * x).sum::<f32>() / window.len().max(1) as f32).sqrt();
-        if loud < 0.003 {
-            return true;
-        }
-        let mut step = || -> Result<Vec<(u32, u32, String)>, String> {
-            let mel = log_mel(window);
-            let input = Tensor::from_array(([1usize, N_MELS, FRAMES], mel)).map_err(|e| e.to_string())?;
-            let out = encoder.run(ort::inputs!["input_features" => input]).map_err(|e| format!("Whisper's encoder failed: {e}"))?;
-            let (_, hidden) = out[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
-            let hidden: Vec<f32> = hidden.to_vec();
-            let width = hidden.len() / 1500;
-
-            let mut tokens: Vec<i64> = vec![sp.sot, sp.italian, sp.transcribe];
-            let prompt = tokens.len();
-            for _ in 0..MAX_TOKENS {
-                let n = tokens.len();
-                let ids = Tensor::from_array(([1usize, n], tokens.clone())).map_err(|e| e.to_string())?;
-                let states = Tensor::from_array(([1usize, 1500, width], hidden.clone())).map_err(|e| e.to_string())?;
-                let out = decoder
-                    .run(ort::inputs!["input_ids" => ids, "encoder_hidden_states" => states])
-                    .map_err(|e| format!("Whisper's decoder failed: {e}"))?;
-                let (_, logits) = out[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
-                let vocab_size = logits.len() / n;
-                let mut last = logits[(n - 1) * vocab_size..].to_vec();
-                apply_rules(&mut last, &tokens[prompt..], &sp);
-                let next = last
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                    .map(|(i, _)| i as i64)
-                    .unwrap_or(sp.eot);
-                if next == sp.eot {
-                    break;
-                }
-                tokens.push(next);
-                // stuck repeating the same few tokens: stop this window
-                if tokens.len() > prompt + 24 {
-                    let tail = &tokens[tokens.len() - 12..];
-                    if tail[..6] == tail[6..] {
-                        break;
-                    }
-                }
-            }
-            Ok(segments(&tokens[prompt..], &sp, &words))
-        };
-        match step() {
+        match listener.hear(window) {
             Ok(lines) => {
                 let base = (start_sec * 1000.0) as u32;
                 for (s, e, text) in lines {
-                    // Whisper's filler for music or silence
-                    let lower = text.to_lowercase();
-                    if lower.starts_with('[') || lower.starts_with('(') || lower.contains("sottotitoli") {
-                        continue;
-                    }
                     cues.push(Cue { start_ms: base + s, end_ms: base + e, text });
                 }
                 true

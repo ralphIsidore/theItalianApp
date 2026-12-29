@@ -27,8 +27,13 @@ mod loot_reveal; // the loot box reveal: Italian, a flash of English, back to It
 mod narrator; // natural voices Sara and Nicola (* licence to confirm before release)
 mod songs; // your music: folders, the library, timed lyrics
 mod videos; // your own videos: library, subtitles, listening along, episode words
-mod transcribe;
-mod song_maker; // Music → Made for you: songs written from your words (singing comes later) // Whisper: writes down songs and videos with no lyrics or subtitles
+mod transcribe; // Whisper: writes down songs and videos with no lyrics or subtitles, and listens along in Stream
+mod song_maker; // Music → Made for you: songs written from your words (singing comes later)
+mod music_library; // likes, playlists, the All / Playlists / Made for you / Imported switch
+mod shop; // living prices, paying for generation, cooldowns, watch time, Minute boxes, betting
+mod android_bridge; // our own Kotlin code (android/MainActivity.kt): music controls, the Stream browser
+mod dev_tools; // TEMPORARY test buttons in Settings: remove before release (REVISIT.md)
+mod stream; // Stream: the browser's events, its sound cut into pieces for Whisper, episodes
 mod backup; // backups in Download/ItalianApp, restoring, safe upgrades, start over
 mod music_player; // plays your songs in the background: the small bar and "Now playing"
 mod coin_burst; // the coin celebration: counts up, slows down, lands
@@ -83,6 +88,8 @@ fn App() -> Element {
     use_app_data_provider(); // 5. learning data (reads the database opened above)
 
     rsx! {
+        // the status bar and bottom bar take the app's own colour (edge to edge)
+        android_bridge::SystemBars {}
         ScreenManager {}
         // the song playing: a small bar above the menu, or the full player
         MusicDock {}

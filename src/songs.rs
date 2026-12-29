@@ -225,6 +225,17 @@ pub struct Song {
     pub has_lyrics: bool,
     /// the folder it was added from (for grouping)
     pub folder_name: String,
+    /// 'imported' (your files) or 'generated' (Made for you)
+    pub origin: String,
+    /// in your Liked songs (music_library.rs fills this in)
+    pub liked: bool,
+}
+
+impl Song {
+    /// Has a sound to play (a Made for you song may be lyrics only).
+    pub fn playable(&self) -> bool {
+        !self.path.is_empty()
+    }
 }
 
 pub fn library(conn: &Connection) -> Result<Vec<Song>> {
@@ -249,9 +260,40 @@ pub fn library(conn: &Connection) -> Result<Vec<Song>> {
                 .unwrap_or_default(),
             path,
             has_lyrics: r.get(6)?,
+            origin: "imported".into(),
+            liked: false,
         })
     })?
     .collect()
+}
+
+/// Every song: your files and the ones made for you (sung or not yet),
+/// newest made-for-you first, then your files by artist.
+pub fn all_songs(conn: &Connection) -> Result<Vec<Song>> {
+    let mut made: Vec<Song> = conn
+        .prepare(
+            "SELECT s.id, s.title, s.artist, s.duration_sec, s.position_sec, COALESCE(a.location, ''), s.lyrics_location IS NOT NULL
+             FROM songs s LEFT JOIN sounds a ON a.id = s.audio_sound_id
+             WHERE s.origin = 'generated'
+             ORDER BY s.created_at DESC",
+        )?
+        .query_map([], |r| {
+            Ok(Song {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                artist: r.get(2)?,
+                duration_sec: r.get(3)?,
+                position_sec: r.get(4)?,
+                path: r.get(5)?,
+                has_lyrics: r.get(6)?,
+                folder_name: String::new(),
+                origin: "generated".into(),
+                liked: false,
+            })
+        })?
+        .collect::<Result<_>>()?;
+    made.extend(library(conn)?);
+    Ok(made)
 }
 
 pub fn song_path(id: &str) -> Option<String> {
@@ -311,6 +353,7 @@ pub fn remove(id: &str) {
         tx.execute("DELETE FROM media_terms WHERE media_type = 'song' AND media_id = ?1", params![id])?;
         tx.execute("DELETE FROM term_sources WHERE source_type = 'song' AND source_id = ?1", params![id])?;
         tx.execute("DELETE FROM exposure_sources WHERE source_type = 'song' AND source_id = ?1", params![id])?;
+        crate::music_library::forget_song(tx, id)?;
         tx.execute("DELETE FROM songs WHERE id = ?1", params![id])?;
         if let Some(s) = sound {
             tx.execute("DELETE FROM sounds WHERE id = ?1", params![s])?;

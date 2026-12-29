@@ -10,13 +10,15 @@
 //! The full-screen player (lyrics) is the Music page's `SongPlayer`, opened
 //! over any screen from here (`MusicDock`, in main.rs).
 //!
-//! Not yet: play/pause buttons on the lock screen and in the notification.
-//! Those need a small piece of Java (a media session), see REVISIT.md.
+//! Controls everywhere (Kotlin bridge, android/MainActivity.kt): lock screen,
+//! notification buttons, earbuds, Bluetooth, the car and the watch; other
+//! apps pause when a song starts, and we pause for calls or when headphones
+//! are unplugged.
 
 use std::sync::Mutex;
 
 use dioxus::prelude::*;
-use icons::{Music, Pause, Play, X};
+use icons::{ChevronRight, Music, Pause, Play, X};
 
 use crate::components::*;
 use crate::songs::{self, Song};
@@ -34,6 +36,10 @@ pub struct PlayState {
     pub length: f64,
     pub playing: bool,
 }
+
+/// What plays next: the list you started from (a playlist, All, Imported).
+/// When a song ends, the next one starts by itself.
+pub static QUEUE: GlobalSignal<Vec<Song>> = Signal::global(Vec::new);
 
 /// The last thing that stopped a song from playing, shown on screen.
 pub static PLAY_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None);
@@ -59,8 +65,10 @@ pub fn play(song: Song) {
                 songs::mark_played(&song.id);
                 *PAUSED_BY_YOU.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 *STATE.write() = PlayState { position: start, length: song.duration_sec.unwrap_or(0.0), playing: true };
-                engine::show_notification(&song.title, song.artist.as_deref().unwrap_or(&song.folder_name), true);
-                *NOW.write() = Some(song);
+                // our song takes the sound: other apps pause
+                crate::android_bridge::request_focus();
+                *NOW.write() = Some(song.clone());
+                show_now(&song, true);
             }
             Err(e) => {
                 eprintln!("music: {e}");
@@ -74,6 +82,58 @@ pub fn play(song: Song) {
     *OPEN.write() = true;
 }
 
+/// Play `id` from `list`; the rest of the list follows by itself.
+pub fn play_queue(list: Vec<Song>, id: &str) {
+    let song = list.iter().find(|s| s.id == id).cloned();
+    *QUEUE.write() = list;
+    if let Some(song) = song {
+        play(song);
+    }
+}
+
+fn queue_step(by: i32) -> Option<Song> {
+    let now = (*NOW.peek()).clone()?;
+    let q = QUEUE.peek();
+    let at = q.iter().position(|s| s.id == now.id)? as i32;
+    let to = at + by;
+    if to < 0 || to as usize >= q.len() {
+        return None;
+    }
+    q.get(to as usize).cloned()
+}
+
+/// The next song in the list (nothing after the last one).
+pub fn next() -> bool {
+    match queue_step(1) {
+        Some(song) => {
+            let open = *OPEN.peek();
+            play(song);
+            *OPEN.write() = open;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Back to the start of this song, or (in the first 3 seconds) the one before.
+pub fn previous() {
+    if STATE.peek().position > 3.0 {
+        seek(0.0);
+        return;
+    }
+    if let Some(song) = queue_step(-1) {
+        let open = *OPEN.peek();
+        play(song);
+        *OPEN.write() = open;
+    } else {
+        seek(0.0);
+    }
+}
+
+pub fn has_next() -> bool {
+    queue_step(1).is_some()
+}
+
 /// Play or pause.
 pub fn toggle() {
     let Some(song) = (*NOW.peek()).clone() else { return };
@@ -83,11 +143,12 @@ pub fn toggle() {
         *PAUSED_BY_YOU.lock().unwrap_or_else(|e| e.into_inner()) = true;
         save_spot();
     } else {
+        crate::android_bridge::request_focus();
         engine::resume();
         *PAUSED_BY_YOU.lock().unwrap_or_else(|e| e.into_inner()) = false;
     }
     STATE.write().playing = !playing;
-    engine::show_notification(&song.title, song.artist.as_deref().unwrap_or(&song.folder_name), !playing);
+    show_now(&song, !playing);
 }
 
 /// Jump to a time in the song (seconds), and keep playing.
@@ -101,6 +162,8 @@ pub fn seek(sec: f64) {
     STATE.write().position = to;
     if !STATE.peek().playing {
         toggle();
+    } else if let Some(song) = (*NOW.peek()).clone() {
+        show_now(&song, true);
     }
 }
 
@@ -115,6 +178,7 @@ pub fn stop() {
     save_spot();
     engine::release();
     engine::hide_notification();
+    crate::android_bridge::music_stop();
     *NOW.write() = None;
     *OPEN.write() = false;
     *STATE.write() = PlayState::default();
@@ -125,6 +189,7 @@ pub fn forget(id: &str) {
     if (*NOW.peek()).as_ref().is_some_and(|s| s.id == id) {
         engine::release();
         engine::hide_notification();
+        crate::android_bridge::music_stop();
         *NOW.write() = None;
         *OPEN.write() = false;
         *STATE.write() = PlayState::default();
@@ -135,6 +200,43 @@ pub fn forget(id: &str) {
 pub fn hide() {
     *OPEN.write() = false;
     save_spot();
+}
+
+/// The lock screen, notification buttons, earbuds and car (Kotlin bridge);
+/// the old plain notification if the bridge isn't there.
+fn show_now(song: &Song, playing: bool) {
+    let artist = song.artist.clone().unwrap_or_else(|| song.folder_name.clone());
+    let st = *STATE.peek();
+    let shown = crate::android_bridge::music_update(
+        &song.title,
+        &artist,
+        (st.length * 1000.0) as i64,
+        (st.position * 1000.0) as i64,
+        playing,
+        has_next(),
+    );
+    if !shown {
+        engine::show_notification(&song.title, &artist, playing);
+    }
+}
+
+/// A button pressed on the lock screen, notification, earbuds, car or watch.
+fn handle_command(cmd: &str) {
+    let playing = STATE.peek().playing;
+    match cmd {
+        "play" if !playing => toggle(),
+        "pause" if playing => toggle(),
+        "next" => {
+            next();
+        }
+        "prev" => previous(),
+        "stop" => stop(),
+        other => {
+            if let Some(ms) = other.strip_prefix("seek:").and_then(|v| v.parse::<f64>().ok()) {
+                seek(ms / 1000.0);
+            }
+        }
+    }
 }
 
 fn save_spot() {
@@ -165,6 +267,10 @@ pub fn MusicDock() -> Element {
         // ticks the song should be moving but isn't, or the player can't be read
         let (mut stuck, mut blind, mut last_pos) = (0u32, 0u32, -1i32);
         while ticker.next().await.is_some() {
+            // buttons pressed on the lock screen, notification, earbuds, car or watch
+            while let Some(cmd) = crate::android_bridge::next_command() {
+                handle_command(&cmd);
+            }
             if NOW.peek().is_none() {
                 stuck = 0;
                 blind = 0;
@@ -198,11 +304,17 @@ pub fn MusicDock() -> Element {
                 if !playing && !paused_by_you && len > 0.0 && pos >= len - 0.6 {
                     if let Some(song) = (*NOW.peek()).clone() {
                         songs::save_position(&song.id, 0.0);
-                        engine::seek(0);
-                        *PAUSED_BY_YOU.lock().unwrap_or_else(|e| e.into_inner()) = true;
-                        engine::show_notification(&song.title, song.artist.as_deref().unwrap_or(&song.folder_name), false);
                     }
+                    // the next song in the list starts by itself (hands-free while driving)
+                    if next() {
+                        continue;
+                    }
+                    engine::seek(0);
+                    *PAUSED_BY_YOU.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     *STATE.write() = PlayState { position: 0.0, length: len, playing: false };
+                    if let Some(song) = (*NOW.peek()).clone() {
+                        show_now(&song, false);
+                    }
                     continue;
                 }
                 let next = PlayState { position: pos, length: if len > 0.0 { len } else { STATE.peek().length }, playing };
@@ -271,6 +383,15 @@ fn MiniBar(song: Song) -> Element {
                     class: format!("size-10 shrink-0 rounded-full flex items-center justify-center {}", theme.tone(Tone::Pink).fill),
                     onclick: move |_| toggle(),
                     {icon}
+                }
+                if has_next() {
+                    button {
+                        class: format!("p-1 shrink-0 {}", theme.muted()),
+                        onclick: move |_| {
+                            next();
+                        },
+                        ChevronRight { class: "size-5" }
+                    }
                 }
                 button {
                     class: format!("p-1 shrink-0 {}", theme.muted()),

@@ -1,421 +1,459 @@
 {
-  "economyVersion": 1,
-  "realMoney": false,
-  "_note": "Earn items by practising mastered terms, sell them for coins, spend coins. Nothing here is ever bought with real money.",
-  "items": {
-    "object": {
-      "from": "noun",
-      "requires": "mastered",
-      "label": "Object"
-    },
-    "scroll": {
-      "from": "phrase_or_idiom",
-      "requires": "mastered",
-      "label": "Scroll"
-    },
-    "energy": {
-      "from": "verb",
-      "requires": "mastered",
-      "label": "Energy"
-    }
+ "economyVersion": 1,
+ "realMoney": false,
+ "_note": "Earn items by practising mastered terms, sell them for coins, spend coins. Nothing here is ever bought with real money.",
+ "items": {
+  "object": {
+   "from": "noun",
+   "requires": "mastered",
+   "label": "Object"
   },
-  "drops": {
-    "onCorrectHit": {
-      "object": 0.25,
-      "scroll": 0.15,
-      "energy": 0.25
-    },
-    "onGreenSentence": {
-      "guaranteed": 1
-    },
-    "maxDropsPerTermPerDay": 5,
-    "_note": "A drop gives one item for the term that was practised. Selling or spending an item never changes the term's status. Singing never drops items.",
-    "excludeActivities": [
-      "sing"
-    ]
+  "scroll": {
+   "from": "phrase_or_idiom",
+   "requires": "mastered",
+   "label": "Scroll"
   },
-  "market": {
-    "basePrice": {
-      "object": 5,
-      "scroll": 15,
-      "energy": 3
-    },
-    "levelMultiplier": {
-      "A1": 1.0,
-      "A2": 1.2,
-      "B1": 1.5,
-      "B2": 1.8,
-      "C1": 2.2,
-      "C2": 2.6
-    },
-    "dailySwing": 0.3,
-    "hotTermsPerDay": 3,
-    "hotMultiplier": 2.0,
-    "refresh": "daily at local midnight",
-    "seed": "date string, so a day's prices are the same every time they are computed"
-  },
-  "levelUpRewards": {
-    "coins": 20,
-    "bonusItem": {
-      "chance": 0.5,
-      "kind": "random_owned_term"
-    }
-  },
-  "prices": {
-    "extraGeneration": {
-      "song": 40,
-      "story": 40,
-      "chapter": 25,
-      "remix": 25,
-      "video": 60,
-      "audiobook": 30
-    },
-    "lootBox": 50,
-    "lifeline": 15
-  },
-  "lootBox": {
-    "_note": "A box costs coins (prices.lootBox) or is earned. It never gives something you already own. Odds are shown in the Market.",
-    "outcomes": [
-      {
-        "type": "coins",
-        "weight": 45,
-        "multipliers": [
-          {
-            "x": 1,
-            "weight": 40
-          },
-          {
-            "x": 2,
-            "weight": 35
-          },
-          {
-            "x": 4,
-            "weight": 20
-          },
-          {
-            "x": 10,
-            "weight": 5
-          }
-        ]
-      },
-      {
-        "type": "secret_pack",
-        "weight": 35
-      },
-      {
-        "type": "surprise",
-        "weight": 20
-      }
-    ],
-    "perShelfGold": 1,
-    "everyFifthLevel": 1,
-    "earn": {
-      "_note": "After each practice round, a box drops at random (never on a timer). No box within minRoundsBetween rounds of the last one; then the chance starts at baseChance (+greatBonus for a great round, 80% or more) and grows by dryStep each round without one; after pityRounds without one, the next round always gives one. About one box every 6 rounds when they're great, every 7 to 8 otherwise.",
-      "minRoundsBetween": 3,
-      "baseChance": 0.06,
-      "greatBonus": 0.1,
-      "dryStep": 0.04,
-      "pityRounds": 14
-    }
-  },
-  "unlockables": [
-    {
-      "id": "voice-default",
-      "category": "voice",
-      "name": "Narratore",
-      "price": 0,
-      "owned_by_default": true
-    },
-    {
-      "id": "voice-nonna",
-      "category": "voice",
-      "name": "Nonna",
-      "price": 150
-    },
-    {
-      "id": "voice-giovane",
-      "category": "voice",
-      "name": "Giovane",
-      "price": 150
-    },
-    {
-      "id": "voice-sara",
-      "category": "voice",
-      "name": "Sara",
-      "price": 250,
-      "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
-    },
-    {
-      "id": "voice-nicola",
-      "category": "voice",
-      "name": "Nicola",
-      "price": 250,
-      "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
-    },
-    {
-      "id": "theme-default",
-      "category": "theme",
-      "name": "Notte",
-      "price": 0,
-      "owned_by_default": true
-    },
-    {
-      "id": "theme-amalfi",
-      "category": "theme",
-      "name": "Amalfi",
-      "price": 100
-    },
-    {
-      "id": "theme-terracotta",
-      "category": "theme",
-      "name": "Terracotta",
-      "price": 100
-    },
-    {
-      "id": "theme-venezia",
-      "category": "theme",
-      "name": "Venezia",
-      "price": 100
-    },
-    {
-      "id": "theme-toscana",
-      "category": "theme",
-      "name": "Toscana",
-      "price": 100
-    },
-    {
-      "id": "theme-sicilia",
-      "category": "theme",
-      "name": "Sicilia",
-      "price": 100
-    },
-    {
-      "id": "theme-lavanda",
-      "category": "theme",
-      "name": "Lavanda",
-      "price": 100
-    },
-    {
-      "id": "aura-default",
-      "category": "aura",
-      "name": "Nessuna",
-      "price": 0,
-      "owned_by_default": true
-    },
-    {
-      "id": "aura-azzurra",
-      "category": "aura",
-      "name": "Aura azzurra",
-      "price": 150
-    },
-    {
-      "id": "aura-oro",
-      "category": "aura",
-      "name": "Aura d'oro",
-      "price": 150
-    },
-    {
-      "id": "aura-viola",
-      "category": "aura",
-      "name": "Aura viola",
-      "price": 150
-    },
-    {
-      "id": "shelf-default",
-      "category": "shelf_style",
-      "name": "Classico",
-      "price": 0,
-      "owned_by_default": true
-    },
-    {
-      "id": "shelf-legno",
-      "category": "shelf_style",
-      "name": "Legno",
-      "price": 80
-    },
-    {
-      "id": "shelf-marmo",
-      "category": "shelf_style",
-      "name": "Marmo",
-      "price": 80
-    },
-    {
-      "id": "shelf-veneziana",
-      "category": "shelf_style",
-      "name": "Libreria veneziana",
-      "price": 120
-    },
-    {
-      "id": "pack-job-interview",
-      "category": "phrase_pack",
-      "name": "Colloquio di lavoro",
-      "price": 120,
-      "terms_file": "packs/job-interview.json"
-    },
-    {
-      "id": "pack-travel",
-      "category": "phrase_pack",
-      "name": "In viaggio",
-      "price": 120,
-      "terms_file": "packs/travel.json"
-    },
-    {
-      "id": "pack-restaurant",
-      "category": "phrase_pack",
-      "name": "Al ristorante",
-      "price": 120,
-      "terms_file": "packs/restaurant.json"
-    },
-    {
-      "id": "bonus-chapter-token",
-      "category": "bonus_chapter",
-      "name": "Capitolo bonus",
-      "price": 60,
-      "consumable": true
-    }
-  ],
-  "surpriseDrops": {
-    "_note": "Bonus for showing up. Rolled once per app day on the first open. Never touches learning or the daily free generation.",
-    "baseChance": 0.25,
-    "increasePerDryVisit": 0.25,
-    "guaranteedByVisit": 4,
-    "_formula": "chance = min(1, baseChance + increasePerDryVisit * visitsSinceDrop); visitsSinceDrop counts earlier days with no drop",
-    "maxUncollected": 3,
-    "rewards": [
-      {
-        "kind": "book",
-        "weight": 25
-      },
-      {
-        "kind": "song",
-        "weight": 25
-      },
-      {
-        "kind": "chapter",
-        "weight": 10,
-        "_note": "next chapter of a series, opened early; skipped if no series"
-      },
-      {
-        "kind": "video",
-        "weight": 10
-      },
-      {
-        "kind": "items",
-        "weight": 15,
-        "count": 2,
-        "_note": "random items from mastered terms; becomes coins if none are mastered"
-      },
-      {
-        "kind": "coins",
-        "weight": 15,
-        "min": 5
-      }
-    ],
-    "coinCap": "always below the cheapest price in the shop: max = (lowest price > 0 among prices.extraGeneration, prices.lootBox, unlockables) - 1"
-  },
-  "playerLevelRewards": {
-    "coinsBase": 30,
-    "coinsPerLevel": 5,
-    "_formula": "coins at level-up = coinsBase + coinsPerLevel * newLevel",
-    "everyFifthLevel": {
-      "lootBoxes": 1
-    }
-  },
-  "shelfRewards": {
-    "_note": "Paid once when a tier turns gold: when goldShare (75%) of its words are familiar or mastered. Bigger tiers pay more.",
-    "coinsPerTerm": 3,
-    "minCoins": 10,
-    "lootBoxesFromTier": 3,
-    "lootBoxes": 1,
-    "goldShare": 0.75
-  },
-  "wishlist": {
-    "_note": "Pin shop items you want. The Market shows progress toward the price and which hot items would get you there fastest.",
-    "maxPinned": 3
-  },
-  "masteryReward": {
-    "_note": "Coins for mastering a word, paid once. Each word gets a fixed amount in its level's range, in steps.",
-    "step": 5,
-    "none": {
-      "min": 15,
-      "max": 30
-    },
-    "A1": {
-      "min": 20,
-      "max": 40
-    },
-    "A2": {
-      "min": 40,
-      "max": 80
-    },
-    "B1": {
-      "min": 80,
-      "max": 120
-    }
-  },
-  "readingRewards": {
-    "_note": "Coins only for reading aloud to the listener. Random within each range (so it never feels fixed), with a small chance of a lucky multiplier. Higher levels pay more but need better accuracy. Level = the highest level among the words you know. Each sentence pays once; the chapter bonus pays once, when enough sentences passed.",
-    "luckyChance": 0.12,
-    "luckyMultiplier": 3,
-    "byLevel": {
-      "A1": {
-        "passAccuracy": 75,
-        "sentenceMin": 2,
-        "sentenceMax": 6,
-        "chapterShare": 0.5,
-        "chapterMin": 20,
-        "chapterMax": 40
-      },
-      "A2": {
-        "passAccuracy": 80,
-        "sentenceMin": 4,
-        "sentenceMax": 10,
-        "chapterShare": 0.6,
-        "chapterMin": 40,
-        "chapterMax": 80
-      },
-      "B1": {
-        "passAccuracy": 85,
-        "sentenceMin": 8,
-        "sentenceMax": 16,
-        "chapterShare": 0.7,
-        "chapterMin": 80,
-        "chapterMax": 140
-      },
-      "B2": {
-        "passAccuracy": 90,
-        "sentenceMin": 12,
-        "sentenceMax": 24,
-        "chapterShare": 0.8,
-        "chapterMin": 120,
-        "chapterMax": 200
-      }
-    },
-    "paidReads": 2
-  },
-  "roundCoins": {
-    "_note": "Coins for finishing a practice round. A great round (90% or more right; in Memory, few extra moves) usually pays (chance), random in the range, and sometimes lucky ×3. Other rounds sometimes pay a little. Never fixed, so it keeps feeling like a win.",
-    "great": {
-      "chance": 0.85,
-      "min": 5,
-      "max": 12
-    },
-    "other": {
-      "chance": 0.4,
-      "min": 1,
-      "max": 4
-    },
-    "luckyChance": 0.1,
-    "luckyMultiplier": 3
-  },
-  "sellBack": {
-    "_note": "Owned looks (colours, aura, shelves, voices) sell back for this share of their price. Free defaults and phrase packs can't be sold.",
-    "share": 0.75,
-    "categories": [
-      "theme",
-      "aura",
-      "shelf_style",
-      "voice"
-    ]
+  "energy": {
+   "from": "verb",
+   "requires": "mastered",
+   "label": "Energy"
   }
+ },
+ "drops": {
+  "onCorrectHit": {
+   "object": 0.25,
+   "scroll": 0.15,
+   "energy": 0.25
+  },
+  "onGreenSentence": {
+   "guaranteed": 1
+  },
+  "maxDropsPerTermPerDay": 5,
+  "_note": "A drop gives one item for the term that was practised. Selling or spending an item never changes the term's status. Singing never drops items.",
+  "excludeActivities": [
+   "sing"
+  ]
+ },
+ "market": {
+  "basePrice": {
+   "object": 5,
+   "scroll": 15,
+   "energy": 3
+  },
+  "levelMultiplier": {
+   "A1": 1.0,
+   "A2": 1.2,
+   "B1": 1.5,
+   "B2": 1.8,
+   "C1": 2.2,
+   "C2": 2.6
+  },
+  "dailySwing": 0.3,
+  "hotTermsPerDay": 3,
+  "hotMultiplier": 2.0,
+  "refresh": "daily at local midnight",
+  "seed": "date string, so a day's prices are the same every time they are computed"
+ },
+ "levelUpRewards": {
+  "coins": 20,
+  "bonusItem": {
+   "chance": 0.5,
+   "kind": "random_owned_term"
+  }
+ },
+ "prices": {
+  "extraGeneration": {
+   "song": 40,
+   "story": 40,
+   "chapter": 25,
+   "remix": 25,
+   "video": 60,
+   "audiobook": 30
+  },
+  "lootBox": 50,
+  "lifeline": 15
+ },
+ "lootBox": {
+  "_note": "A box costs coins (prices.lootBox) or is earned. It never gives something you already own. Odds are shown in the Market.",
+  "outcomes": [
+   {
+    "type": "coins",
+    "weight": 45,
+    "multipliers": [
+     {
+      "x": 1,
+      "weight": 40
+     },
+     {
+      "x": 2,
+      "weight": 35
+     },
+     {
+      "x": 4,
+      "weight": 20
+     },
+     {
+      "x": 10,
+      "weight": 5
+     }
+    ]
+   },
+   {
+    "type": "secret_pack",
+    "weight": 35
+   },
+   {
+    "type": "surprise",
+    "weight": 20
+   }
+  ],
+  "perShelfGold": 1,
+  "everyFifthLevel": 1,
+  "earn": {
+   "_note": "After each practice round, a box may drop at random (never on a timer). None within minRoundsBetween rounds of the last; then baseChance (+greatBonus for a great round) growing by dryStep each round without one; sure by pityRounds. At most dailyCap a day. minuteBoxShare of drops are Minute boxes (watch time) instead. The box meter on the reward screen shows the way to the next sure box.",
+   "minRoundsBetween": 5,
+   "baseChance": 0.04,
+   "greatBonus": 0.08,
+   "dryStep": 0.025,
+   "pityRounds": 22,
+   "dailyCap": 2,
+   "minuteBoxShare": 0.35
+  }
+ },
+ "unlockables": [
+  {
+   "id": "voice-default",
+   "category": "voice",
+   "name": "Narratore",
+   "price": 0,
+   "owned_by_default": true
+  },
+  {
+   "id": "voice-nonna",
+   "category": "voice",
+   "name": "Nonna",
+   "price": 150
+  },
+  {
+   "id": "voice-giovane",
+   "category": "voice",
+   "name": "Giovane",
+   "price": 150
+  },
+  {
+   "id": "voice-sara",
+   "category": "voice",
+   "name": "Sara",
+   "price": 250,
+   "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
+  },
+  {
+   "id": "voice-nicola",
+   "category": "voice",
+   "name": "Nicola",
+   "price": 250,
+   "_note": "natural voice (9 MB download on first use). * licence to confirm before release, see REVISIT.md"
+  },
+  {
+   "id": "theme-default",
+   "category": "theme",
+   "name": "Notte",
+   "price": 0,
+   "owned_by_default": true
+  },
+  {
+   "id": "theme-amalfi",
+   "category": "theme",
+   "name": "Amalfi",
+   "price": 100
+  },
+  {
+   "id": "theme-terracotta",
+   "category": "theme",
+   "name": "Terracotta",
+   "price": 100
+  },
+  {
+   "id": "theme-venezia",
+   "category": "theme",
+   "name": "Venezia",
+   "price": 100
+  },
+  {
+   "id": "theme-toscana",
+   "category": "theme",
+   "name": "Toscana",
+   "price": 100
+  },
+  {
+   "id": "theme-sicilia",
+   "category": "theme",
+   "name": "Sicilia",
+   "price": 100
+  },
+  {
+   "id": "theme-lavanda",
+   "category": "theme",
+   "name": "Lavanda",
+   "price": 100
+  },
+  {
+   "id": "aura-default",
+   "category": "aura",
+   "name": "Nessuna",
+   "price": 0,
+   "owned_by_default": true
+  },
+  {
+   "id": "aura-azzurra",
+   "category": "aura",
+   "name": "Aura azzurra",
+   "price": 150
+  },
+  {
+   "id": "aura-oro",
+   "category": "aura",
+   "name": "Aura d'oro",
+   "price": 150
+  },
+  {
+   "id": "aura-viola",
+   "category": "aura",
+   "name": "Aura viola",
+   "price": 150
+  },
+  {
+   "id": "shelf-default",
+   "category": "shelf_style",
+   "name": "Classico",
+   "price": 0,
+   "owned_by_default": true
+  },
+  {
+   "id": "shelf-legno",
+   "category": "shelf_style",
+   "name": "Legno",
+   "price": 80
+  },
+  {
+   "id": "shelf-marmo",
+   "category": "shelf_style",
+   "name": "Marmo",
+   "price": 80
+  },
+  {
+   "id": "shelf-veneziana",
+   "category": "shelf_style",
+   "name": "Libreria veneziana",
+   "price": 120
+  },
+  {
+   "id": "pack-job-interview",
+   "category": "phrase_pack",
+   "name": "Colloquio di lavoro",
+   "price": 120,
+   "terms_file": "packs/job-interview.json"
+  },
+  {
+   "id": "pack-travel",
+   "category": "phrase_pack",
+   "name": "In viaggio",
+   "price": 120,
+   "terms_file": "packs/travel.json"
+  },
+  {
+   "id": "pack-restaurant",
+   "category": "phrase_pack",
+   "name": "Al ristorante",
+   "price": 120,
+   "terms_file": "packs/restaurant.json"
+  },
+  {
+   "id": "bonus-chapter-token",
+   "category": "bonus_chapter",
+   "name": "Capitolo bonus",
+   "price": 60,
+   "consumable": true
+  }
+ ],
+ "surpriseDrops": {
+  "_note": "Bonus for showing up. Rolled once per app day on the first open. Never touches learning or the daily free generation.",
+  "baseChance": 0.25,
+  "increasePerDryVisit": 0.25,
+  "guaranteedByVisit": 4,
+  "_formula": "chance = min(1, baseChance + increasePerDryVisit * visitsSinceDrop); visitsSinceDrop counts earlier days with no drop",
+  "maxUncollected": 3,
+  "rewards": [
+   {
+    "kind": "book",
+    "weight": 25
+   },
+   {
+    "kind": "song",
+    "weight": 25
+   },
+   {
+    "kind": "chapter",
+    "weight": 10,
+    "_note": "next chapter of a series, opened early; skipped if no series"
+   },
+   {
+    "kind": "video",
+    "weight": 10
+   },
+   {
+    "kind": "items",
+    "weight": 15,
+    "count": 2,
+    "_note": "random items from mastered terms; becomes coins if none are mastered"
+   },
+   {
+    "kind": "coins",
+    "weight": 15,
+    "min": 5
+   }
+  ],
+  "coinCap": "always below the cheapest price in the shop: max = (lowest price > 0 among prices.extraGeneration, prices.lootBox, unlockables) - 1"
+ },
+ "playerLevelRewards": {
+  "coinsBase": 30,
+  "coinsPerLevel": 5,
+  "_formula": "coins at level-up = coinsBase + coinsPerLevel * newLevel",
+  "everyFifthLevel": {
+   "lootBoxes": 1
+  }
+ },
+ "shelfRewards": {
+  "_note": "Paid once when a tier turns gold: when goldShare (75%) of its words are familiar or mastered. Bigger tiers pay more.",
+  "coinsPerTerm": 3,
+  "minCoins": 10,
+  "lootBoxesFromTier": 3,
+  "lootBoxes": 1,
+  "goldShare": 0.75
+ },
+ "wishlist": {
+  "_note": "Pin shop items you want. The Market shows progress toward the price and which hot items would get you there fastest.",
+  "maxPinned": 3
+ },
+ "masteryReward": {
+  "_note": "Coins for mastering a word, paid once. Each word gets a fixed amount in its level's range, in steps.",
+  "step": 5,
+  "none": {
+   "min": 15,
+   "max": 30
+  },
+  "A1": {
+   "min": 20,
+   "max": 40
+  },
+  "A2": {
+   "min": 40,
+   "max": 80
+  },
+  "B1": {
+   "min": 80,
+   "max": 120
+  }
+ },
+ "readingRewards": {
+  "_note": "Coins only for reading aloud to the listener. Random within each range (so it never feels fixed), with a small chance of a lucky multiplier. Higher levels pay more but need better accuracy. Level = the highest level among the words you know. Each sentence pays once; the chapter bonus pays once, when enough sentences passed.",
+  "luckyChance": 0.12,
+  "luckyMultiplier": 3,
+  "byLevel": {
+   "A1": {
+    "passAccuracy": 75,
+    "sentenceMin": 2,
+    "sentenceMax": 6,
+    "chapterShare": 0.5,
+    "chapterMin": 20,
+    "chapterMax": 40
+   },
+   "A2": {
+    "passAccuracy": 80,
+    "sentenceMin": 4,
+    "sentenceMax": 10,
+    "chapterShare": 0.6,
+    "chapterMin": 40,
+    "chapterMax": 80
+   },
+   "B1": {
+    "passAccuracy": 85,
+    "sentenceMin": 8,
+    "sentenceMax": 16,
+    "chapterShare": 0.7,
+    "chapterMin": 80,
+    "chapterMax": 140
+   },
+   "B2": {
+    "passAccuracy": 90,
+    "sentenceMin": 12,
+    "sentenceMax": 24,
+    "chapterShare": 0.8,
+    "chapterMin": 120,
+    "chapterMax": 200
+   }
+  },
+  "paidReads": 2
+ },
+ "roundCoins": {
+  "_note": "Coins for finishing a practice round. A great round (90% or more right; in Memory, few extra moves) usually pays (chance), random in the range, and sometimes lucky ×3. Other rounds sometimes pay a little. Never fixed, so it keeps feeling like a win.",
+  "great": {
+   "chance": 0.85,
+   "min": 5,
+   "max": 12
+  },
+  "other": {
+   "chance": 0.4,
+   "min": 1,
+   "max": 4
+  },
+  "luckyChance": 0.1,
+  "luckyMultiplier": 3
+ },
+ "sellBack": {
+  "_note": "Owned looks (colours, aura, shelves, voices) sell back for this share of their price. Free defaults and phrase packs can't be sold.",
+  "share": 0.75,
+  "categories": [
+   "theme",
+   "aura",
+   "shelf_style",
+   "voice"
+  ]
+ },
+ "livingPrices": {
+  "_note": "Living prices (shop.rs): base x time of day x made-up demand x recent use x luck, clamped to min..max; flash sales x0.6. 'minute' is in tenths of a coin per minute (10 = 1 coin).",
+  "story": {
+   "base": 40,
+   "min": 28,
+   "max": 64
+  },
+  "songWriting": {
+   "base": 25,
+   "min": 15,
+   "max": 40
+  },
+  "whisper": {
+   "base": 30,
+   "min": 20,
+   "max": 45
+  },
+  "minute": {
+   "base": 10,
+   "min": 7,
+   "max": 16
+  },
+  "minuteBox": {
+   "base": 12,
+   "min": 8,
+   "max": 20
+  }
+ },
+ "betting": {
+  "_note": "The house usually wins: a perfect round (winAt %) pays the stake times payout (you picked the game) or roulettePayout (the roulette picked it), safeAt % or more gives it back, anything less loses it. Stake at most maxStake and a fifth of your coins.",
+  "maxStake": 50,
+  "winAt": 100,
+  "safeAt": 90,
+  "payout": 1.5,
+  "roulettePayout": 4
+ }
 }

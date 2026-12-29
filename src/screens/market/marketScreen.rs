@@ -223,6 +223,11 @@ pub fn MarketScreen() -> Element {
                 }
             }
 
+            // watch time: Minute boxes, minute packs, selling minutes (shop.rs)
+            div { class: "px-4 pb-4",
+                crate::shop::MinuteShop {}
+            }
+
             TopTabs { tabs: tabs(), active: tab }
 
             div { class: "px-4 pt-4 flex flex-col gap-4",

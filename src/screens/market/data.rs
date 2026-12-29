@@ -847,6 +847,16 @@ pub fn box_chance(since: i64, great: bool) -> f64 {
     (base + bonus + step * (since - min_between) as f64).min(1.0)
 }
 
+/// The box meter: rounds since the last box, and the round by which one is
+/// sure to come (economy.lootBox.earn.pityRounds).
+pub fn box_meter(conn: &Connection) -> (i64, i64) {
+    let since: i64 = conn
+        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'rounds_since_box'", [], |r| r.get(0))
+        .unwrap_or(0);
+    let pity = num(&economy()["lootBox"]["earn"]["pityRounds"], 22.0) as i64;
+    (since.min(pity), pity)
+}
+
 /// What finishing a round gave.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RoundOutcome {
@@ -896,9 +906,26 @@ pub fn finish_round(tx: &Transaction, great: bool) -> Result<RoundOutcome> {
     // maybe a box
     let since = read("rounds_since_box") + 1;
     let roll = (rarity_seed() % 1_000_000) as f64 / 1_000_000.0;
-    let box_earned = roll < box_chance(since, great);
+    // at most a few boxes a day (economy.lootBox.earn.dailyCap)
+    let date: String = tx.query_row("SELECT date('now','localtime')", [], |r| r.get(0))?;
+    let today_key = format!("boxes_on:{date}");
+    let today: i64 = tx
+        .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?1", params![today_key], |r| r.get(0))
+        .unwrap_or(0);
+    let cap = num(&economy()["lootBox"]["earn"]["dailyCap"], 2.0) as i64;
+    let box_earned = today < cap && roll < box_chance(since, great);
     if box_earned {
-        add_boxes(tx, 1)?;
+        // some drops are Minute boxes (watch time, shop.rs) instead
+        let minute_share = num(&economy()["lootBox"]["earn"]["minuteBoxShare"], 0.35);
+        if (rarity_seed() % 1000) as f64 / 1000.0 < minute_share {
+            crate::shop::add_minute_boxes(tx, 1)?;
+        } else {
+            add_boxes(tx, 1)?;
+        }
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![today_key, (today + 1).to_string()],
+        )?;
         set("rounds_since_box", 0)?;
     } else {
         set("rounds_since_box", since)?;

@@ -49,6 +49,8 @@ pub fn RoundReward(
 ) -> Element {
     let theme = use_theme();
     let data = use_app_data();
+    let mut bet_result = use_signal(|| None::<crate::shop::BetResult>);
+    let score_for_bet = score.clone();
     // count the round once, and cheer
     let box_earned = use_hook(move || {
         speech::say(if great { "Fantastico!" } else { "Ben fatto!" });
@@ -57,6 +59,10 @@ pub fn RoundReward(
         }
         // a box drops at random, more likely after a great round
         let outcome = store::write(|tx| market::finish_round(tx, great)).unwrap_or_default();
+        // a bet on this round (shop.rs) settles now
+        let accuracy = crate::shop::accuracy_of(&score_for_bet).unwrap_or(if great { 90 } else { 60 });
+        let bet = crate::shop::settle_bet(accuracy);
+        bet_result.set(bet);
         // today's practice may have grown the streak: the aura can brighten
         refresh_palette();
         (outcome.box_earned, outcome.coins, outcome.lucky)
@@ -119,6 +125,15 @@ pub fn RoundReward(
         }
     };
 
+    let bet_line = bet_result().map(|r| match r {
+        crate::shop::BetResult::Won(c) => theme.t("PERFECT! Bet won: +{c} coins").replace("{c}", &c.to_string()),
+        crate::shop::BetResult::Returned(c) => theme.t("Bet safe: your {c} coins are back").replace("{c}", &c.to_string()),
+        crate::shop::BetResult::Lost(c) => theme.t("Bet lost: {c} coins gone. Next time!").replace("{c}", &c.to_string()),
+    });
+    let (since, pity) = store::read(|c| Ok(market::box_meter(c))).unwrap_or((0, 22));
+    let meter_line = format!("{since}/{pity}");
+    let meter_style = format!("width: {}%", (since as f64 / pity.max(1) as f64 * 100.0).min(100.0));
+
     if intro() {
         let splash_title = if great { theme.t("PERFECT ROUND") } else { theme.t("ROUND COMPLETE") };
         return rsx! {
@@ -164,6 +179,21 @@ pub fn RoundReward(
                             }
                             span { class: "text-xs font-bold tracking-widest text-amber-200/80", {theme.t("COINS")} }
                         }
+                    }
+                }
+
+                // the bet on this round
+                if let Some(line) = bet_line {
+                    p { class: "rw-rise text-center font-bold text-amber-300", "{line}" }
+                }
+                // the box meter: how close the next sure box is
+                div { class: "flex flex-col gap-1",
+                    div { class: format!("flex justify-between text-xs {}", theme.muted()),
+                        span { {theme.t("Next sure box")} }
+                        span { "{meter_line}" }
+                    }
+                    div { class: format!("h-2 rounded-full overflow-hidden {}", theme.track()),
+                        div { class: "h-full rounded-full bg-gradient-to-r from-rose-400 to-amber-300 transition-all duration-700", style: meter_style }
                     }
                 }
 

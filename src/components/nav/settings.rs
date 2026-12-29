@@ -178,6 +178,15 @@ pub fn SettingsDrawer() -> Element {
                         ModelSection { kind, chip, border }
                     }
                 }
+
+                // backups, restoring and starting over (backup.rs)
+                crate::backup::DataSection { border, chip }
+
+                // step 1 of the "Java piece": can Rust call our Kotlin code?
+                crate::android_bridge::BridgeCheck {}
+
+                // TEMPORARY test buttons: remove before release (REVISIT.md)
+                crate::dev_tools::CelebrationTest {}
             }
         }
     }

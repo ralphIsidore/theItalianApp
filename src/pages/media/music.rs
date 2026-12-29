@@ -13,14 +13,14 @@
 //! off. A small bar above the bottom menu shows what's playing.
 
 use dioxus::prelude::*;
-use icons::{ChevronLeft, FileText, FolderPlus, Music, Pause, Play, Plus, RotateCcw, RotateCw, Trash2};
+use icons::{ChevronLeft, ChevronRight, FileText, FolderPlus, Music, Pause, Play, Plus, RotateCcw, RotateCw, Trash2};
 
 use crate::components::*;
 use crate::permissions;
 use crate::songs::{self, FoundFolder, Line, Lyrics, Song};
 
 fn load_library() -> Vec<Song> {
-    crate::store::read(songs::library).unwrap_or_default()
+    crate::store::read(|c| Ok(crate::music_library::with_likes(c, songs::library(c)?))).unwrap_or_default()
 }
 
 fn clock(sec: f64) -> String {
@@ -53,8 +53,13 @@ pub fn Musicpage() -> Element {
         library.set(load_library());
     });
     let mut query = use_signal(String::new);
-    // My music | Made for you (song_maker.rs)
-    let mut made_tab = use_signal(|| false);
+    // All · Playlists · Made for you · Imported (music_library.rs), remembered
+    let view = use_signal(crate::music_library::saved_view);
+    // a Made for you song that isn't sung yet opens as its lyrics
+    let mut reading = use_signal(|| None::<crate::song_maker::MadeSong>);
+    use_hook(|| {
+        crate::store::write(|tx| crate::music_library::ensure(tx));
+    });
 
     if adding() {
         return rsx! {
@@ -65,6 +70,47 @@ pub fn Musicpage() -> Element {
                 },
             }
         };
+    }
+
+    if let Some(song) = reading() {
+        return rsx! {
+            crate::song_maker::ReadSong {
+                song,
+                has_key: crate::song_maker::fal_key().is_some(),
+                on_close: move |_| reading.set(None),
+            }
+        };
+    }
+    let open_lyrics = move |id: String| reading.set(crate::song_maker::made_song(&id));
+    let switcher = rsx! {
+        crate::music_library::ViewSwitch { view }
+    };
+    match view() {
+        crate::music_library::View::All => {
+            return rsx! {
+                div { class: format!("flex flex-col gap-4 {}", theme.text()),
+                    {switcher}
+                    crate::music_library::AllSongs { on_lyrics: open_lyrics }
+                }
+            };
+        }
+        crate::music_library::View::Playlists => {
+            return rsx! {
+                div { class: format!("flex flex-col gap-4 {}", theme.text()),
+                    {switcher}
+                    crate::music_library::PlaylistsView { on_lyrics: open_lyrics }
+                }
+            };
+        }
+        crate::music_library::View::Made => {
+            return rsx! {
+                div { class: "flex flex-col gap-4",
+                    {switcher}
+                    crate::song_maker::MadeForYou {}
+                }
+            };
+        }
+        crate::music_library::View::Imported => {}
     }
 
     let all = library();
@@ -81,24 +127,7 @@ pub fn Musicpage() -> Element {
         .collect();
     let count_line = theme.t("{n} songs").replace("{n}", &all.len().to_string());
     let hold_hint = theme.t("Hold a song to remove it");
-    let on_class = "flex-1 py-2 rounded-xl text-sm font-bold bg-pink-500 text-white";
-    let off_class = format!("flex-1 py-2 rounded-xl text-sm font-semibold {}", theme.muted());
-    let (mine_class, made_class) = if made_tab() { (off_class.clone(), on_class.to_string()) } else { (on_class.to_string(), off_class.clone()) };
-    let switcher = rsx! {
-        div { class: format!("flex gap-1 p-1 rounded-2xl {}", theme.surface()),
-            button { class: mine_class, onclick: move |_| made_tab.set(false), {theme.t("My music")} }
-            button { class: made_class, onclick: move |_| made_tab.set(true), {theme.t("Made for you")} }
-        }
-    };
-
-    if made_tab() {
-        return rsx! {
-            div { class: "flex flex-col gap-4",
-                {switcher}
-                crate::song_maker::MadeForYou {}
-            }
-        };
-    }
+    let queue_list = shown.clone();
 
     rsx! {
         div { class: format!("flex flex-col gap-4 {}", theme.text()),
@@ -134,7 +163,10 @@ pub fn Musicpage() -> Element {
                         SongRow {
                             key: "{song.id}",
                             song: song.clone(),
-                            on_play: move |s: Song| crate::music_player::play(s),
+                            on_play: {
+                                let list = queue_list.clone();
+                                move |s: Song| crate::music_library::play_from(&list, s)
+                            },
                             on_removed: move |_| library.set(load_library()),
                         }
                     }
@@ -191,9 +223,18 @@ fn SongRow(song: Song, on_play: EventHandler<Song>, on_removed: EventHandler<()>
         };
     }
 
+    let (like_id, add_id, liked) = (song.id.clone(), song.id.clone(), song.liked);
+    // the song in the player glows pink, with bouncing bars
+    let here = crate::music_library::now_playing(&song.id);
+    let row_class = crate::music_library::row_class(&theme, here);
     rsx! {
+        style { {crate::music_library::PLAYING_CSS} }
+        div { class: row_class,
+            if let Some(playing) = here {
+                crate::music_library::PlayingBars { playing }
+            }
         button {
-            class: format!("w-full flex items-center gap-3 rounded-2xl px-3 py-2 text-left select-none {}", theme.surface()),
+            class: "flex-1 min-w-0 flex items-center gap-3 px-3 py-2 text-left select-none",
             // a short tap plays; holding asks to remove
             onpointerdown: move |_| {
                 pressed_at.set(Some(std::time::Instant::now()));
@@ -238,6 +279,9 @@ fn SongRow(song: Song, on_play: EventHandler<Song>, on_removed: EventHandler<()>
             if lyrics_mark {
                 FileText { class: format!("size-4 {}", theme.muted()) }
             }
+        }
+        crate::music_library::LikeButton { song_id: like_id, liked }
+        crate::music_library::AddToPlaylist { song_id: add_id }
         }
     }
 }
@@ -433,6 +477,7 @@ pub fn SongPlayer(song: Song) -> Element {
     let now = state.position;
     let length = if state.length > 0.0 { state.length } else { song.duration_sec.unwrap_or(0.0) };
     let paused = !state.playing;
+    let has_next = player::has_next();
     let mut lyrics = use_signal(|| LyricsState::Looking);
     // timing plain lyrics by tapping: the next line to time
     let mut syncing = use_signal(|| None::<usize>);
@@ -577,15 +622,19 @@ pub fn SongPlayer(song: Song) -> Element {
         None => String::new(),
     };
 
+    let like_id = song.id.clone();
+    let liked_now = crate::store::read(|c| Ok(crate::music_library::liked_ids(c).contains(&song.id))).unwrap_or(false);
     rsx! {
         div { class: format!("fixed inset-0 z-50 flex flex-col {} {}", theme.bg(), theme.text()),
-            // top: back, title, remove
+            // top: back, title, heart, add to playlist, remove
             div { class: "flex items-center gap-2 px-4 pt-4",
                 button { class: "p-1", onclick: close, ChevronLeft { class: "size-6" } }
                 div { class: "flex-1 min-w-0 flex flex-col",
                     span { class: "font-bold truncate", "{title}" }
                     span { class: format!("text-xs truncate {}", theme.muted()), "{artist}" }
                 }
+                crate::music_library::LikeButton { song_id: like_id.clone(), liked: liked_now }
+                crate::music_library::AddToPlaylist { song_id: like_id.clone() }
                 button {
                     class: if confirm_remove() { "px-2 py-1 rounded-lg text-xs bg-red-600 text-white" } else { "p-1 opacity-60" },
                     onclick: move |_| {
@@ -736,7 +785,12 @@ pub fn SongPlayer(song: Song) -> Element {
                     },
                 }
                 p { class: format!("text-xs text-center {}", theme.muted()), "{time_line}" }
-                div { class: "flex items-center justify-center gap-8",
+                div { class: "flex items-center justify-center gap-5",
+                    button {
+                        class: "p-2",
+                        onclick: move |_| player::previous(),
+                        ChevronLeft { class: "size-7" }
+                    }
                     button {
                         class: "p-2",
                         onclick: move |_| player::skip(-5.0),
@@ -751,6 +805,14 @@ pub fn SongPlayer(song: Song) -> Element {
                         class: "p-2",
                         onclick: move |_| player::skip(10.0),
                         RotateCw { class: "size-6" }
+                    }
+                    button {
+                        class: if has_next { "p-2" } else { "p-2 opacity-30" },
+                        disabled: !has_next,
+                        onclick: move |_| {
+                            player::next();
+                        },
+                        ChevronRight { class: "size-7" }
                     }
                 }
             }

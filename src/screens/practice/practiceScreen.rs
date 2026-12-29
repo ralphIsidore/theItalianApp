@@ -3,7 +3,7 @@
 //! All text is English here; the Italian comes from data/strings/it.json.
 
 use dioxus::prelude::*;
-use icons::{Ban, Blocks, Check, Ear, Gamepad2, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Pencil, Play};
+use icons::{Ban, Blocks, Check, Ear, Flame, Gamepad2, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Pencil, Play};
 
 use super::data::{self, Game, SessionMix};
 use crate::app_data::use_app_data;
@@ -48,6 +48,9 @@ pub fn PracticeScreen() -> Element {
     let app = use_app_data();
     let tab = use_signal(|| 0usize);
     let mut playing = use_signal(|| None::<Game>);
+    // the roulette spinning towards this game (its place in GAMES)
+    let mut spinning = use_signal(|| None::<usize>);
+    let mut bet_tick = use_signal(|| 0u32);
 
     let exit = move |_: ()| {
         playing.set(None);
@@ -62,6 +65,27 @@ pub fn PracticeScreen() -> Element {
         Some(Game::OddOne) => return rsx! { OddGame { on_exit: exit } },
         Some(Game::StoryOrder) => return rsx! { StoryOrderGame { on_exit: exit } },
         None => {}
+    }
+
+    // a roulette bet riding: its game is the only one to play
+    let _ = bet_tick();
+    let roulette = store::read(|c| Ok(crate::shop::bet_game(c))).flatten().filter(|i| *i < GAMES.len());
+    let roulette_name = roulette.map(|i| theme.t(GAMES[i].0).to_string());
+    let mut start_game = move |g: Game| match roulette {
+        Some(i) => playing.set(Some(GAMES[i].3)),
+        None => playing.set(Some(g)),
+    };
+
+    if let Some(target) = spinning() {
+        return rsx! {
+            RouletteSpin {
+                target,
+                on_done: move |_| {
+                    spinning.set(None);
+                    playing.set(Some(GAMES[target].3));
+                },
+            }
+        };
     }
 
     // read again on every visit, so it follows what you just practised
@@ -97,8 +121,23 @@ pub fn PracticeScreen() -> Element {
                         icon: rsx! { Play { class: "size-4" } },
                         tone: Tone::Green,
                         disabled: ready == 0,
-                        onclick: move |_| playing.set(Some(next_game)),
+                        onclick: move |_| start_game(next_game),
                     }
+                }
+            }
+
+            div { class: "px-4 pb-4",
+                crate::shop::BetCard {
+                    game_name: roulette_name,
+                    on_roulette: move |stake: u32| {
+                        let pick = crate::shop::spin(GAMES.len());
+                        if crate::shop::place_bet(stake, crate::shop::BetKind::Roulette, Some(pick)) {
+                            spinning.set(Some(pick));
+                        } else {
+                            *bet_tick.write() += 1;
+                        }
+                    },
+                    on_play: move |_| start_game(Game::Matching),
                 }
             }
 
@@ -106,7 +145,7 @@ pub fn PracticeScreen() -> Element {
 
             div { class: "px-4 pt-4 flex flex-col gap-4",
                 match tab() {
-                    0 => rsx! { GameGrid { on_play: move |g: Game| playing.set(Some(g)) } },
+                    0 => rsx! { GameGrid { on_play: move |g: Game| start_game(g) } },
                     1 => rsx! { PracticeSpeak {} },
                     2 => rsx! {
                         Card {
@@ -159,6 +198,97 @@ fn GameGrid(on_play: EventHandler<Game>) -> Element {
         div { class: "grid grid-cols-2 gap-3",
             for tile in tiles {
                 {tile}
+            }
+        }
+    }
+}
+
+/// The roulette: the games light up one after another, slowing down, and
+/// stop on the one you'll play (`target`, its place in GAMES). Then it starts.
+#[component]
+fn RouletteSpin(target: usize, on_done: EventHandler<()>) -> Element {
+    let theme = use_theme();
+    let mut lit = use_signal(|| 0usize);
+    let mut landed = use_signal(|| false);
+    use_hook(move || {
+        let (tx, mut rx) = futures_channel::mpsc::unbounded::<usize>();
+        std::thread::spawn(move || {
+            // three laps, then on to the target; each step a little slower
+            let steps = GAMES.len() * 3 + target;
+            for step in 0..=steps {
+                let t = step as f32 / steps.max(1) as f32;
+                let wait = 45.0 + 380.0 * t * t * t;
+                std::thread::sleep(std::time::Duration::from_millis(wait as u64));
+                if tx.unbounded_send(step % GAMES.len()).is_err() {
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1300));
+            let _ = tx.unbounded_send(usize::MAX);
+        });
+        spawn(async move {
+            use futures_util::StreamExt;
+            let mut count = 0usize;
+            let steps = GAMES.len() * 3 + target;
+            while let Some(i) = rx.next().await {
+                if i == usize::MAX {
+                    on_done.call(());
+                    break;
+                }
+                lit.set(i);
+                count += 1;
+                // the last few clicks are heard
+                if count + 6 > steps {
+                    crate::sfx::play(crate::sfx::Cue::Tap);
+                }
+                if count > steps {
+                    landed.set(true);
+                    crate::sfx::play(crate::sfx::Cue::Reveal);
+                }
+            }
+        });
+    });
+
+    let name = theme.t(GAMES[target].0).to_string();
+    let landed_line = theme.t("{g}! A perfect round pays {x}×.").replace("{g}", &name).replace("{x}", &crate::shop::payout_text(crate::shop::BetKind::Roulette));
+    let tiles: Vec<Element> = GAMES
+        .iter()
+        .enumerate()
+        .map(|(i, (title, _, tone, game))| {
+            let on = lit() == i;
+            let big = on && landed();
+            let t = theme.tone(*tone);
+            let class = if big {
+                format!("rounded-2xl p-3 flex items-center gap-2 border-2 border-amber-300 scale-110 shadow-[0_0_30px_rgba(251,191,36,0.7)] transition-all duration-300 {} {}", t.wash, t.fg)
+            } else if on {
+                format!("rounded-2xl p-3 flex items-center gap-2 border-2 border-amber-400 scale-105 transition-all duration-75 {} {}", t.wash, t.fg)
+            } else {
+                format!("rounded-2xl p-3 flex items-center gap-2 border opacity-40 transition-all duration-150 {}", theme.line())
+            };
+            rsx! {
+                div { key: "{i}", class,
+                    {game_icon(*game)}
+                    span { class: "text-sm font-bold", {theme.t(title)} }
+                }
+            }
+        })
+        .collect();
+
+    rsx! {
+        div { class: format!("fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 p-6 {} {}", theme.bg(), theme.text()),
+            div { class: "flex items-center gap-2 text-amber-400",
+                Flame { class: "size-6" }
+                span { class: "text-xs font-bold tracking-widest uppercase", {theme.t("Roulette")} }
+            }
+            div { class: "grid grid-cols-2 gap-3 w-full max-w-sm",
+                for tile in tiles {
+                    {tile}
+                }
+            }
+            if landed() {
+                p { class: "text-xl font-extrabold text-center animate-bounce", "{landed_line}" }
+            } else {
+                p { class: format!("text-sm {}", theme.muted()), {theme.t("The roulette picks your game…")} }
             }
         }
     }

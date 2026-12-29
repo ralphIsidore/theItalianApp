@@ -513,7 +513,10 @@ fn content_type(path: &str) -> &'static str {
     match Path::new(path).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
         Some("mp4") | Some("m4v") => "video/mp4",
         Some("webm") => "video/webm",
-        Some("mkv") => "video/x-matroska",
+        // Android's web player has no "x-matroska" type, but its WebM
+        // reader is a Matroska reader: MKV files (H.264/VP9 + AAC/Opus) play
+        // when served as WebM. AC3/DTS sound inside an MKV won't.
+        Some("mkv") => "video/webm",
         Some("mov") => "video/quicktime",
         Some("3gp") => "video/3gpp",
         _ => "application/octet-stream",

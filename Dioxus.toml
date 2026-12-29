@@ -1,4 +1,6 @@
 [application]
+# our own MainActivity.kt, with the Kotlin bridge (android_bridge.rs)
+android_main_activity = "android/MainActivity.kt"
 
 [web.app]
 
