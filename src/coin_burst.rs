@@ -1,5 +1,5 @@
 //! The coin celebration: whenever coins come in (a round, reading aloud,
-//! selling something back…), a gold card rises over the screen and the number
+//! selling something back…), a violet card rises over the screen and the number
 //! counts up from 0, fast at first and slowing to a stop, with coins popping
 //! out around it. About 2.5 seconds, then it fades. Tap to skip.
 //! A lucky multiplier ("Lucky! ×3 coins") is special: it stays until you
@@ -21,6 +21,16 @@ const FRAMES: u32 = 36;
 const FRAME_MS: u64 = 55;
 const HOLD_MS: u64 = 700;
 
+/// The card's words for a `CoinsEarned { why }` on the bus.
+pub fn label_for(why: &str) -> Option<&'static str> {
+    match why {
+        "lucky" => Some("Lucky! ×3 coins"),
+        "great" => Some("Great round!"),
+        "round" => Some("Round complete"),
+        _ => None,
+    }
+}
+
 /// Labels that wait for a tap instead of fading by themselves.
 pub fn waits_for_tap(label: &str) -> bool {
     label.starts_with("Lucky")
@@ -31,7 +41,24 @@ pub fn show(amount: u32, label: &'static str) {
     if amount == 0 {
         return;
     }
-    crate::sfx::play(crate::sfx::Cue::Coins);
+    // the sound: a bang first for a multiplier, then the coins tumbling in
+    // as the number counts up (tings close together, slowing as it lands)
+    let count_ms = FRAMES as u64 * FRAME_MS;
+    let mut steps = Vec::new();
+    if waits_for_tap(label) {
+        steps.push((crate::sfx::Cue::Bang, 0));
+        steps.push((crate::sfx::Cue::Swish, 250));
+    } else {
+        steps.push((crate::sfx::Cue::Swish, 0));
+    }
+    let mut cascade = crate::sfx::coin_cascade(count_ms);
+    if let Some(first) = cascade.first_mut() {
+        first.1 = 200;
+    }
+    steps.extend(cascade);
+    steps.push((crate::sfx::Cue::Impact, 120)); // the number lands: a hit
+    steps.push((crate::sfx::Cue::Coins, 0)); // and its chime
+    crate::sfx::sequence(steps);
     let now: Option<(u32, &'static str)> = *BURST.peek();
     *BURST.write() = Some(match now {
         Some((n, l)) => (n + amount, l),
@@ -50,6 +77,15 @@ pub fn eased(total: u32, f: u32) -> u32 {
 /// Mounted once in App, over every screen.
 #[component]
 pub fn CoinBurst() -> Element {
+    // coins announced on the bus (events.rs) get their card here; the
+    // others still call `show` directly until they move over
+    crate::events::use_events(|e| {
+        if let crate::events::AppEvent::CoinsEarned { amount, why } = e {
+            if let Some(label) = label_for(why) {
+                show(*amount, label);
+            }
+        }
+    });
     let theme = use_theme();
     // (total, label) being shown, the frame, and whether it's fading out
     let mut playing = use_signal(|| None::<(u32, &'static str)>);
@@ -104,12 +140,17 @@ pub fn CoinBurst() -> Element {
 
     let Some((total, label)) = playing() else { return rsx! {} };
     let shown = eased(total, frame());
-    let gold = theme.tone(Tone::Gold);
     let landed = frame() >= FRAMES;
+    // a deep violet card, so the gold coins and the white number stand out
+    // (gold on gold blended in); a lucky multiplier gets a hot magenta glow
+    let lucky = waits_for_tap(label);
     let card = format!(
-        "pointer-events-auto relative rounded-3xl border-2 shadow-2xl px-8 py-6 flex flex-col items-center gap-1 transition-all duration-500 {} {} {}",
-        theme.surface(),
-        gold.border,
+        "pointer-events-auto relative rounded-3xl border-2 px-8 py-6 flex flex-col items-center gap-1 transition-all duration-500 {} {}",
+        if lucky {
+            "bg-gradient-to-br from-fuchsia-700 via-purple-800 to-indigo-950 border-pink-300 shadow-[0_0_50px_rgba(236,72,153,0.7)]"
+        } else {
+            "bg-gradient-to-br from-indigo-800 via-violet-900 to-slate-950 border-amber-300/80 shadow-[0_0_40px_rgba(139,92,246,0.6)]"
+        },
         if fading() { "opacity-0 -translate-y-10 scale-90" } else if landed { "opacity-100 scale-110" } else { "opacity-100 scale-100" }
     );
     // coins popping out around the card, one more every few frames
@@ -135,13 +176,13 @@ pub fn CoinBurst() -> Element {
             },
             div { class: card,
                 for (i , style) in sparks {
-                    span { key: "{i}", class: format!("animate-bounce {}", gold.fg), style: style, Coins { class: "size-5" } }
+                    span { key: "{i}", class: "animate-bounce text-amber-300", style: style, Coins { class: "size-5" } }
                 }
-                span { class: format!("animate-pulse {}", gold.fg), Coins { class: "size-12" } }
-                span { class: format!("text-5xl font-extrabold tabular-nums {}", gold.fg), "+{shown}" }
-                span { class: format!("text-sm {}", theme.muted()), "{label_text}" }
+                span { class: "animate-pulse text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.8)]", Coins { class: "size-12" } }
+                span { class: "text-5xl font-extrabold tabular-nums text-white drop-shadow-[0_0_14px_rgba(251,191,36,0.75)]", "+{shown}" }
+                span { class: if lucky { "text-sm font-bold uppercase tracking-widest text-pink-200" } else { "text-sm font-semibold text-violet-200" }, "{label_text}" }
                 if tap_hint {
-                    span { class: format!("pt-2 text-[10px] font-bold uppercase tracking-[0.3em] animate-pulse {}", gold.fg), {theme.t("Tap to continue")} }
+                    span { class: "pt-2 text-[10px] font-bold uppercase tracking-[0.3em] animate-pulse text-pink-100", {theme.t("Tap to continue")} }
                 }
             }
         }

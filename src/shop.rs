@@ -260,7 +260,35 @@ pub enum ChargeError {
 
 /// Pay for a piece of generation (or skip its rest by paying double).
 /// Returns what was paid, for a refund if the work fails.
+// ---------- the wallet on the bus (events.rs) ----------
+//
+// Every public function here that moves coins reads the wallet before and
+// after, and publishes the difference once the change is saved:
+// `CoinsEarned { why }` or `CoinsSpent { what }`. Screens and effects listen
+// instead of being called from here.
+
+fn wallet() -> u32 {
+    store::read(|c| Ok(coins(c))).unwrap_or(0)
+}
+
+/// Publish what happened to the wallet since `before`.
+fn announce(before: u32, why: &'static str) {
+    let after = wallet();
+    if after > before {
+        crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: after - before, why });
+    } else if before > after {
+        crate::events::emit(crate::events::AppEvent::CoinsSpent { amount: before - after, what: why });
+    }
+}
+
 pub fn charge(item: Item, skip_rest: bool) -> std::result::Result<u32, ChargeError> {
+    let before = wallet();
+    let r = charge_inner(item, skip_rest);
+    announce(before, item.key());
+    r
+}
+
+fn charge_inner(item: Item, skip_rest: bool) -> std::result::Result<u32, ChargeError> {
     let out = store::write(|tx| {
         let q = quote(tx, item);
         let left = resting(tx, item);
@@ -284,6 +312,12 @@ pub fn charge(item: Item, skip_rest: bool) -> std::result::Result<u32, ChargeErr
 
 /// The work failed: coins back, and no rest.
 pub fn refund(item: Item, paid: u32) {
+    let before = wallet();
+    refund_inner(item, paid);
+    announce(before, "refund");
+}
+
+fn refund_inner(item: Item, paid: u32) {
     store::write(|tx| {
         give(tx, paid, "generation", item.key(), "refund")?;
         meta_set(tx, &format!("rest_until:{}", item.key()), "0")
@@ -444,6 +478,13 @@ pub fn roll_minute_box(r: f64, r2: f64) -> MinutePrize {
 }
 
 pub fn buy_minute_box() -> std::result::Result<(), ChargeError> {
+    let before = wallet();
+    let r = buy_minute_box_inner();
+    announce(before, "minute_box");
+    r
+}
+
+fn buy_minute_box_inner() -> std::result::Result<(), ChargeError> {
     let out = store::write(|tx| {
         let q = quote(tx, Item::MinuteBox);
         if !take(tx, q.price, "buy", "minute_box", "")? {
@@ -494,6 +535,13 @@ pub fn pack_price(conn: &Connection, minutes: u32) -> u32 {
 }
 
 pub fn buy_pack(minutes: u32) -> std::result::Result<(), ChargeError> {
+    let before = wallet();
+    let r = buy_pack_inner(minutes);
+    announce(before, "minute_pack");
+    r
+}
+
+fn buy_pack_inner(minutes: u32) -> std::result::Result<(), ChargeError> {
     let out = store::write(|tx| {
         let price = pack_price(tx, minutes);
         if !take(tx, price, "buy", "minute_pack", &minutes.to_string())? {
@@ -522,6 +570,13 @@ pub fn minute_buyback_tenths(conn: &Connection) -> u32 {
 
 /// Sell `n` spare minutes. Returns the coins paid.
 pub fn sell_minutes(n: u32) -> Option<u32> {
+    let before = wallet();
+    let r = sell_minutes_inner(n);
+    announce(before, "sell");
+    r
+}
+
+fn sell_minutes_inner(n: u32) -> Option<u32> {
     store::write(|tx| {
         let n = n.min(bag_minutes(tx));
         if n == 0 {
@@ -601,6 +656,13 @@ pub enum PayWith {
 /// Unlock up to `n` locked minutes from `from` (all of them if n = total).
 /// Returns (minutes unlocked, now owned).
 pub fn unlock(video: &str, from: u32, total: u32, n: u32, with: PayWith) -> std::result::Result<(u32, bool), ChargeError> {
+    let before = wallet();
+    let r = unlock_inner(video, from, total, n, with);
+    announce(before, "watch_time");
+    r
+}
+
+fn unlock_inner(video: &str, from: u32, total: u32, n: u32, with: PayWith) -> std::result::Result<(u32, bool), ChargeError> {
     let out = store::write(|tx| {
         ensure(tx)?;
         let have = unlocked(tx, video);
@@ -930,6 +992,13 @@ pub fn payout_text(kind: BetKind) -> String {
 
 /// Put `stake` coins on the next round. For roulette, `game` is the one it picked.
 pub fn place_bet(stake: u32, kind: BetKind, game: Option<usize>) -> bool {
+    let before = wallet();
+    let r = place_bet_inner(stake, kind, game);
+    announce(before, "bet");
+    r
+}
+
+fn place_bet_inner(stake: u32, kind: BetKind, game: Option<usize>) -> bool {
     store::write(|tx| {
         if current_bet(tx) > 0 || stake == 0 || stake > max_stake(tx) {
             return Ok(false);
@@ -986,6 +1055,21 @@ pub static ROUND_GAME: GlobalSignal<Option<usize>> = Signal::global(|| None);
 
 /// A round ended: settle the bet on it (at most once).
 pub fn settle_bet(accuracy: u32) -> Option<BetResult> {
+    let before = wallet();
+    let r = settle_bet_inner(accuracy);
+    if let Some(res) = r {
+        let (outcome, coins) = match res {
+            BetResult::Won(c) => ("won", c),
+            BetResult::Returned(c) => ("returned", c),
+            BetResult::Lost(_) => ("lost", 0),
+        };
+        crate::events::emit(crate::events::AppEvent::BetSettled { outcome, coins });
+    }
+    announce(before, "bet");
+    r
+}
+
+fn settle_bet_inner(accuracy: u32) -> Option<BetResult> {
     let round_game = *ROUND_GAME.peek();
     store::write(|tx| {
         let stake = current_bet(tx);

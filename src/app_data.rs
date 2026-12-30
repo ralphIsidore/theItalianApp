@@ -80,6 +80,14 @@ pub fn use_app_data_provider() -> AppData {
     let settings = use_settings();
     let data = use_context_provider(|| AppData::load(settings));
 
+    // on the bus (events.rs): when a round ends, the lists every screen
+    // shows (XP, words, books' readiness…) are read again
+    crate::events::use_events(move |e| {
+        if let crate::events::AppEvent::RoundFinished { .. } = e {
+            data.refresh_after_practice();
+        }
+    });
+
     use_effect(move || {
         let lang = settings.read().language; // re-runs when the language changes
         let mut can_do = data.can_do;

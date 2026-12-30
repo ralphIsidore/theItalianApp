@@ -20,7 +20,7 @@ fn fill3(template: &str, l: u32, n: u32, m: u32) -> String {
 }
 
 /// The games on the Games tab: (name, what it trains, tone, game).
-const GAMES: [(&str, &str, Tone, Game); 7] = [
+pub const GAMES: [(&str, &str, Tone, Game); 7] = [
     ("Matching", "Word and picture", Tone::Green, Game::Matching),
     ("Listen and tap", "Hear it, find it", Tone::Blue, Game::Listening),
     ("Build the sentence", "Words in order", Tone::Gold, Game::Build),

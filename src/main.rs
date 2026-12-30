@@ -32,6 +32,7 @@ mod song_maker; // Music → Made for you: songs written from your words (singin
 mod music_library; // likes, playlists, the All / Playlists / Made for you / Imported switch
 mod shop; // living prices, paying for generation, cooldowns, watch time, Minute boxes, betting
 mod android_bridge; // our own Kotlin code (android/MainActivity.kt): music controls, the Stream browser
+mod events; // the event bus: things that happen are published once, listeners react (ARCHITECTURE-PLAN.md)
 mod dev_tools; // TEMPORARY test buttons in Settings: remove before release (REVISIT.md)
 mod stream; // Stream: the browser's events, its sound cut into pieces for Whisper, episodes
 mod backup; // backups in Download/ItalianApp, restoring, safe upgrades, start over
@@ -90,6 +91,8 @@ fn App() -> Element {
     rsx! {
         // the status bar and bottom bar take the app's own colour (edge to edge)
         android_bridge::SystemBars {}
+        // the event bus: hands published events to their listeners
+        events::EventPump {}
         ScreenManager {}
         // the song playing: a small bar above the menu, or the full player
         MusicDock {}

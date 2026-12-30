@@ -8,6 +8,10 @@
 use dioxus::prelude::*;
 use icons::{Coins, Gift, RotateCcw, Sparkles};
 
+/// Signals in the results timeline (the XP count uses the numbers below these).
+const COINS_NOW: u32 = u32::MAX - 1;
+const GREAT_NOW: u32 = u32::MAX - 2;
+
 use crate::app_data::use_app_data;
 use crate::components::*;
 use crate::screens::market::data::{self as market, BoxReward};
@@ -54,15 +58,19 @@ pub fn RoundReward(
     // count the round once, and cheer
     let box_earned = use_hook(move || {
         speech::say(if great { "Fantastico!" } else { "Ben fatto!" });
-        if great {
-            crate::sfx::play(crate::sfx::Cue::Fanfare);
-        }
+        // (the sounds come one after another below, with the results)
         // a box drops at random, more likely after a great round
         let outcome = store::write(|tx| market::finish_round(tx, great)).unwrap_or_default();
         // a bet on this round (shop.rs) settles now
         let accuracy = crate::shop::accuracy_of(&score_for_bet).unwrap_or(if great { 90 } else { 60 });
         let bet = crate::shop::settle_bet(accuracy);
         bet_result.set(bet);
+        // on the bus (events.rs): the round is over, and how a bet went
+        let game = (*crate::shop::ROUND_GAME.peek())
+            .and_then(|i| crate::screens::practice::GAMES.get(i).map(|g| g.0.to_string()))
+            .unwrap_or_default();
+        crate::events::emit(crate::events::AppEvent::RoundFinished { game, accuracy });
+        // (how the bet went is published by shop::settle_bet itself)
         // today's practice may have grown the streak: the aura can brighten
         refresh_palette();
         (outcome.box_earned, outcome.coins, outcome.lucky)
@@ -70,7 +78,10 @@ pub fn RoundReward(
     let (box_earned, round_coins, lucky) = box_earned;
 
     // first a beat to see the round finish (the bar fills, ROUND COMPLETE),
-    // then the results rise in, the XP counts up and the coins fly
+    // then, one after another with a half-second breath between:
+    //   1. the results swish in and the XP counts up, pip pip pip, climbing;
+    //   2. the coin card: (a bang for a lucky multiplier) coins tumbling in;
+    //   3. a great round: the level-up sweep and fanfare.
     let mut intro = use_signal(|| true);
     let mut xp_shown = use_signal(|| 0u32);
     let xp_total = xp.round() as u32;
@@ -79,23 +90,43 @@ pub fn RoundReward(
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(1400));
             let _ = tx.unbounded_send(u32::MAX);
-            // 28 steps of the count, easing out
+            // 1. the swish, and the XP pips along with the count (28 steps × 35 ms)
+            let mut sounds = vec![(crate::sfx::Cue::Swish, 0u64)];
+            if xp_total > 0 {
+                sounds.extend(crate::sfx::xp_ticks(980, 12, 60));
+                sounds.push((crate::sfx::Cue::Impact, 1060)); // the XP lands
+            }
+            crate::sfx::at(sounds);
             for step in 1..=28u32 {
                 std::thread::sleep(std::time::Duration::from_millis(35));
                 let t = step as f32 / 28.0;
                 let eased = 1.0 - (1.0 - t).powi(3);
                 if tx.unbounded_send((eased * xp_total as f32).round() as u32).is_err() {
-                    break;
+                    return;
                 }
             }
+            // 2. half a second, then the coins (their card plays its own sounds)
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if tx.unbounded_send(COINS_NOW).is_err() {
+                return;
+            }
+            // 3. after the coins have landed: a great round levels up
+            std::thread::sleep(std::time::Duration::from_millis(2600));
+            let _ = tx.unbounded_send(GREAT_NOW);
         });
         spawn(async move {
             use futures_util::StreamExt;
             while let Some(v) = rx.next().await {
                 if v == u32::MAX {
                     intro.set(false);
-                    let label = if lucky { "Lucky! ×3 coins" } else if great { "Great round!" } else { "Round complete" };
-                    crate::coin_burst::show(round_coins + coins, label);
+                } else if v == COINS_NOW {
+                    // on the bus: the coin card listens for this (coin_burst.rs)
+                    let why = if lucky { "lucky" } else if great { "great" } else { "round" };
+                    crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: round_coins + coins, why });
+                } else if v == GREAT_NOW {
+                    if great {
+                        crate::sfx::sequence(vec![(crate::sfx::Cue::LevelUp, 0), (crate::sfx::Cue::Fanfare, 650)]);
+                    }
                 } else {
                     xp_shown.set(v);
                 }
