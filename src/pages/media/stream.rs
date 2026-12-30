@@ -70,6 +70,8 @@ pub fn StreamPage(start: String, on_close: EventHandler<()>) -> Element {
     let mut status = use_signal(String::new);
     // how much of the screen the browser takes right now (its ⤢ button changes it)
     let mut browser_pct = use_signal(|| stream::BROWSER_PERCENT);
+    // the player frame the video plays in, when the app can't reach inside it
+    let mut player_frame = use_signal(|| None::<String>);
     let mut page_url = use_signal(String::new);
     let mut page_title = use_signal(String::new);
     let mut at_sec = use_signal(|| 0.0f64);
@@ -195,6 +197,7 @@ pub fn StreamPage(start: String, on_close: EventHandler<()>) -> Element {
                                 report.set(EpisodeReport::default());
                                 heard_samples.set(0);
                                 gate.set(None);
+                                player_frame.set(None);
                                 status.set(String::new());
                             }
                         }
@@ -259,6 +262,11 @@ pub fn StreamPage(start: String, on_close: EventHandler<()>) -> Element {
                             }
                         }
                         Event::Size(p) => browser_pct.set(p),
+                        Event::Frame(src) => {
+                            if player_frame.peek().as_deref() != Some(src.as_str()) {
+                                player_frame.set(Some(src));
+                            }
+                        }
                         Event::Close => {
                             finish();
                             return;
@@ -335,6 +343,11 @@ pub fn StreamPage(start: String, on_close: EventHandler<()>) -> Element {
         "listening" | "playing" if playing() => (theme.t("Listening along").to_string(), Tone::Green, None),
         "paused" => (theme.t("Paused").to_string(), Tone::Neutral, None),
         _ if playing() => (theme.t("Listening along").to_string(), Tone::Green, None),
+        "inframe" => (
+            theme.t("The video plays inside another site's player").to_string(),
+            Tone::Gold,
+            Some(theme.t("Open the player on its own, and the app can listen.").to_string()),
+        ),
         _ => (
             theme.t("Find an Italian video and press play").to_string(),
             Tone::Purple,
@@ -441,6 +454,21 @@ pub fn StreamPage(start: String, on_close: EventHandler<()>) -> Element {
                     icon: status_icon,
                     title: status_title,
                     subtitle: status_sub,
+                }
+
+                if status() == "inframe" && !playing() {
+                    if let Some(src) = player_frame() {
+                        Button {
+                            label: theme.t("Open the player on its own"),
+                            icon: rsx! { TvMinimalPlay { class: "size-4" } },
+                            tone: Tone::Gold,
+                            full_width: true,
+                            onclick: move |_| {
+                                let hint = theme.t("Search or type a web address").to_string();
+                                let _ = bridge::browser_open(&src, *browser_pct.peek(), &hint);
+                            },
+                        }
+                    }
                 }
 
                 // subtitles in step with the video (from earlier watches);

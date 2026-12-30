@@ -527,6 +527,28 @@ object ItalianBrowser {
 })();
 """
 
+    /** Did the listening script go into every frame (players inside frames too)? */
+    @Volatile private var frameScripts = false
+
+    /**
+     * Run `js` at the start of every page and every frame in it, through
+     * androidx.webkit if the app has it and the phone's WebView supports it.
+     * (Looked up by name, so the app still builds without that library.)
+     */
+    private fun injectEverywhere(w: WebView, js: String): Boolean = try {
+        val feature = Class.forName("androidx.webkit.WebViewFeature")
+        val ok = feature.getMethod("isFeatureSupported", String::class.java).invoke(null, "DOCUMENT_START_SCRIPT") as Boolean
+        if (ok) {
+            val compat = Class.forName("androidx.webkit.WebViewCompat")
+            compat.getMethod("addDocumentStartJavaScript", WebView::class.java, String::class.java, Set::class.java)
+                .invoke(null, w, js, setOf("*"))
+            true
+        } else false
+    } catch (e: Throwable) {
+        Log.i(TAG, "frames: " + e.javaClass.simpleName)
+        false
+    }
+
     private fun shieldUp(view: WebView) {
         view.evaluateJavascript(SHIELD_JS, null)
     }
@@ -742,6 +764,9 @@ object ItalianBrowser {
         s.javaScriptCanOpenWindowsAutomatically = false
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.addJavascriptInterface(Tap, "ItalianTap")
+        // the listening script in every frame too (players inside another
+        // site's frame), where this phone's WebView allows it
+        frameScripts = injectEverywhere(w, TAP_JS)
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 // web pages stay here; links that would open another app don't open
@@ -866,7 +891,13 @@ object ItalianBrowser {
             countBlocked()
         }
 
-        /** listening, playing, paused, silent, blocked, novideo */
+        /** the address of the player frame the video plays in (top page only) */
+        @JavascriptInterface
+        fun frame(src: String) {
+            if (src.startsWith("http")) event("frame:" + src.take(2000))
+        }
+
+        /** listening, playing, paused, silent, blocked, novideo, inframe */
         @JavascriptInterface
         fun status(s: String) {
             event("status:" + s.take(20))
@@ -945,7 +976,18 @@ object ItalianBrowser {
     }
     if (m && !m.paused && m !== current) attach(m);
     if (m) ItalianTap.time(m.currentTime || 0, isFinite(m.duration) ? m.duration : -1, !m.paused);
-    else ItalianTap.status('novideo');
+    else if (window.top === window) {
+      // nothing playable here: is the video inside another site's player (a frame)?
+      var frames = document.querySelectorAll('iframe');
+      var best = null, area = 0;
+      for (var f = 0; f < frames.length; f++) {
+        var r = frames[f].getBoundingClientRect(), a = r.width * r.height;
+        var src = frames[f].src || '';
+        if (a > area && a > 40000 && /^https?:/.test(src) && !/ads|doubleclick|syndication|recaptcha|captcha/.test(src)) { best = src; area = a; }
+      }
+      if (best) { ItalianTap.frame(best); ItalianTap.status('inframe'); }
+      else ItalianTap.status('novideo');
+    }
     if (current && !current.paused && Date.now() - since > 12000 && Date.now() - lastLoud > 12000) ItalianTap.status('silent');
   }
   scan();

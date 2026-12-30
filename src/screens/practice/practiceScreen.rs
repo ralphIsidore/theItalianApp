@@ -67,13 +67,14 @@ pub fn PracticeScreen() -> Element {
         None => {}
     }
 
-    // a roulette bet riding: its game is the only one to play
+    // a roulette bet riding: it waits on its game. Every game stays open;
+    // only a round of the roulette's game settles the bet (shop::ROUND_GAME).
     let _ = bet_tick();
     let roulette = store::read(|c| Ok(crate::shop::bet_game(c))).flatten().filter(|i| *i < GAMES.len());
     let roulette_name = roulette.map(|i| theme.t(GAMES[i].0).to_string());
-    let mut start_game = move |g: Game| match roulette {
-        Some(i) => playing.set(Some(GAMES[i].3)),
-        None => playing.set(Some(g)),
+    let mut start_game = move |g: Game| {
+        *crate::shop::ROUND_GAME.write() = GAMES.iter().position(|x| x.3 == g);
+        playing.set(Some(g));
     };
 
     if let Some(target) = spinning() {
@@ -82,6 +83,7 @@ pub fn PracticeScreen() -> Element {
                 target,
                 on_done: move |_| {
                     spinning.set(None);
+                    *crate::shop::ROUND_GAME.write() = Some(target);
                     playing.set(Some(GAMES[target].3));
                 },
             }
@@ -137,7 +139,11 @@ pub fn PracticeScreen() -> Element {
                             *bet_tick.write() += 1;
                         }
                     },
-                    on_play: move |_| start_game(Game::Matching),
+                    on_play: move |_| {
+                        if let Some(i) = roulette {
+                            start_game(GAMES[i].3);
+                        }
+                    },
                 }
             }
 
@@ -243,7 +249,7 @@ fn RouletteSpin(target: usize, on_done: EventHandler<()>) -> Element {
                 }
                 if count > steps {
                     landed.set(true);
-                    crate::sfx::play(crate::sfx::Cue::Reveal);
+                    crate::sfx::sequence(vec![(crate::sfx::Cue::Impact, 0), (crate::sfx::Cue::Reveal, 80)]);
                 }
             }
         });

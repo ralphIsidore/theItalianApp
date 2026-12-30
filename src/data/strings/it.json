@@ -620,5 +620,10 @@
   "Your roulette bet is waiting on {g}. Finish one round of it and the other games open again.": "La tua puntata alla roulette aspetta su {g}. Finisci un giro e gli altri giochi si riaprono.",
   "Test the celebrations": "Prova le celebrazioni",
   "For testing only: these play the shows without giving anything.": "Solo per prova: mostrano le animazioni senza darti nulla.",
-  "Tier complete": "Livello completato"
+  "Tier complete": "Livello completato",
+  "{n} of {m}": "{n} di {m}",
+  "Your roulette bet is waiting on {g}. Play anything else meanwhile: only a round of {g} settles it.": "La tua puntata alla roulette aspetta su {g}. Intanto gioca a quello che vuoi: solo un giro di {g} la chiude.",
+  "The video plays inside another site's player": "Il video è dentro il lettore di un altro sito",
+  "Open the player on its own, and the app can listen.": "Apri il lettore da solo, così l'app può ascoltare.",
+  "Open the player on its own": "Apri il lettore da solo"
 }

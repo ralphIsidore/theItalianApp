@@ -58,6 +58,8 @@ pub enum Event {
     Time { at: f64, length: Option<f64>, playing: bool },
     /// the browser now takes this % of the screen
     Size(i32),
+    /// the video plays inside another site's player frame, at this address
+    Frame(String),
     Close,
 }
 
@@ -68,6 +70,7 @@ pub fn parse_event(raw: &str) -> Option<Event> {
         "title" => Event::Title(rest.trim().to_string()),
         "status" => Event::Status(rest.to_string()),
         "close" => Event::Close,
+        "frame" if rest.starts_with("http") => Event::Frame(rest.to_string()),
         "size" => Event::Size(rest.trim().parse::<i32>().ok()?.clamp(20, 100)),
         "time" => {
             let mut parts = rest.split(',');
@@ -378,6 +381,8 @@ mod tests {
         assert_eq!(parse_event("url:https://x.it/a"), Some(Event::Url("https://x.it/a".into())));
         assert_eq!(parse_event("close"), Some(Event::Close));
         assert_eq!(parse_event("size:100"), Some(Event::Size(100)));
+        assert_eq!(parse_event("frame:https://player.example/e/1"), Some(Event::Frame("https://player.example/e/1".into())));
+        assert_eq!(parse_event("frame:javascript:x"), None);
         assert_eq!(parse_event("time:12.5,600.0,1"), Some(Event::Time { at: 12.5, length: Some(600.0), playing: true }));
         assert_eq!(parse_event("time:3.0,-1.0,0"), Some(Event::Time { at: 3.0, length: None, playing: false }));
         assert_eq!(parse_event("time:3.0,Infinity,1"), Some(Event::Time { at: 3.0, length: None, playing: true }));

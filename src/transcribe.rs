@@ -229,7 +229,12 @@ pub fn ListenForWords(target: Target, id: String, path: String, on_done: EventHa
     let bar = mine.as_ref().map(|p| format!("width: {}%", p.percent())).unwrap_or_default();
 
     rsx! {
-        div { class: format!("flex flex-col gap-2 rounded-2xl p-4 border text-left {} {}", theme.surface(), theme.line()),
+        div {
+            class: format!(
+                "flex flex-col gap-2 rounded-2xl p-4 border text-left {} {}",
+                theme.surface(),
+                theme.line(),
+            ),
             div { class: "flex items-center gap-2",
                 Ear { class: "size-5 text-purple-400" }
                 span { class: "font-bold", {theme.t("Listen and write the words")} }
@@ -240,7 +245,10 @@ pub fn ListenForWords(target: Target, id: String, path: String, on_done: EventHa
             }
             if running {
                 div { class: format!("h-1.5 rounded-full overflow-hidden {}", theme.deep()),
-                    div { class: "h-full bg-purple-500 transition-all", style: bar }
+                    div {
+                        class: "h-full bg-purple-500 transition-all",
+                        style: bar,
+                    }
                 }
             }
             if let Some(p) = problem() {
@@ -249,7 +257,9 @@ pub fn ListenForWords(target: Target, id: String, path: String, on_done: EventHa
             if ready.is_none() {
                 Button {
                     label: theme.t("Get Whisper"),
-                    icon: rsx! { Download { class: "size-4" } },
+                    icon: rsx! {
+                        Download { class: "size-4" }
+                    },
                     tone: Tone::Purple,
                     full_width: true,
                     onclick: move |_| crate::downloads::open_settings_at(ModelKind::Transcription),
@@ -614,6 +624,21 @@ pub fn segments(tokens: &[i64], sp: &Specials, words: &Detokenizer) -> Vec<(u32,
 
 // ---------- the model ----------
 
+/// A piece is written down only if Whisper thinks it's at least this likely
+/// to be Italian (other languages are skipped).
+const ITALIAN_AT_LEAST: f32 = 0.3;
+
+/// How likely Italian is, from Whisper's scores for the languages
+/// (`langs`), where Italian is at `italian`.
+pub fn italian_share(langs: &[f32], italian: usize) -> f32 {
+    if italian >= langs.len() {
+        return 1.0; // can't tell: don't skip
+    }
+    let top = langs.iter().cloned().fold(f32::MIN, f32::max);
+    let sum: f32 = langs.iter().map(|x| (x - top).exp()).sum();
+    (langs[italian] - top).exp() / sum
+}
+
 fn read_json(path: &Path) -> Option<HashMap<String, i64>> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
@@ -666,6 +691,27 @@ impl Listener {
         let hidden: Vec<f32> = hidden.to_vec();
         drop(out);
         let width = hidden.len() / 1500;
+
+        // Which language is this piece? Whisper guesses from the first step.
+        // Not Italian (a Japanese intro, an English ad…): skip it, rather
+        // than have Whisper force it into made-up Italian.
+        {
+            let ids = Tensor::from_array(([1usize, 1usize], vec![sp.sot])).map_err(|e| e.to_string())?;
+            let states = Tensor::from_array(([1usize, 1500, width], hidden.clone())).map_err(|e| e.to_string())?;
+            let out = self
+                .decoder
+                .run(ort::inputs!["input_ids" => ids, "encoder_hidden_states" => states])
+                .map_err(|e| format!("Whisper's decoder failed: {e}"))?;
+            let (_, logits) = out[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            let first = (sp.sot + 1) as usize;
+            let last = (sp.transcribe - 2) as usize; // the language tokens (before <|translate|>)
+            if last < logits.len() && first < last {
+                let share = italian_share(&logits[first..=last], (sp.italian as usize).saturating_sub(first));
+                if share < ITALIAN_AT_LEAST {
+                    return Ok(Vec::new());
+                }
+            }
+        }
 
         let mut tokens: Vec<i64> = vec![sp.sot, sp.italian, sp.transcribe];
         let prompt = tokens.len();
@@ -739,6 +785,16 @@ pub fn transcribe_file(path: &Path, model: &Path, report: impl Fn(f64, f64)) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_languages_are_skipped() {
+        // Italian clearly on top
+        assert!(italian_share(&[0.0, 5.0, 1.0], 1) > 0.9);
+        // Japanese on top, Italian far behind
+        assert!(italian_share(&[8.0, 1.0, 0.0], 1) < ITALIAN_AT_LEAST);
+        // out of range: don't skip
+        assert_eq!(italian_share(&[1.0], 5), 1.0);
+    }
 
     #[test]
     fn mel_scale_round_trips() {
