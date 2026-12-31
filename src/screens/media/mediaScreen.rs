@@ -25,7 +25,7 @@ pub fn MediaScreen() -> Element {
                     BookPage {}
                 },
                 1 => rsx! {
-                    // your songs, lyrics player and "Add music" (pages/media/music.rs)
+                    // songs, lyrics player and "Add music" (pages/media/music.rs)
                     Musicpage {}
                 },
                 _ => rsx! {

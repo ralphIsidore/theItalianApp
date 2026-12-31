@@ -1,7 +1,7 @@
 //! Reusable ui pieces. All of them read colours and language from `theme`,
 //! which reads your settings. Data and per-use state come in as props.
 
-mod glyphs; // icons the components draw themselves (private)
+mod glyphs; pub use glyphs::*; // icons the components draw themselves (private)
 
 mod theme; pub use theme::*;
 

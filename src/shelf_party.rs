@@ -1,11 +1,12 @@
+// src/shelf_party.rs
 //! The shelf celebration: when a Vault tier turns gold, wherever you are.
 //!
 //! Styled like a game's level-up: the screen goes dark, a beam of light drops,
 //! shockwaves ring out with a short screen shake, sparks rise, and a glowing
 //! "system" panel powers on: TIER COMPLETE, the shelf, the coins and box.
-//! The coins then count up (coin_burst), and the next tier's panel rises in
-//! as a fanned-out stack: NEW SHELF UNLOCKED. With an impact sound and a
-//! long buzz (sfx.rs).
+//! The coins then count up (announced on the bus, the coin card listens), and
+//! the next tier's panel rises in as a fanned-out stack: NEW SHELF UNLOCKED.
+//! With an impact sound and a long buzz (sfx.rs).
 //!
 //! progress::settle_shelves calls `queue` (inside its transaction); the
 //! `ShelfParty` component, mounted once in App, checks for queued ones every
@@ -144,8 +145,11 @@ pub fn ShelfParty() -> Element {
                         let s = now + 1;
                         step.set(s);
                         if s == COIN_AT {
+                            // the reward is a fact: announce it, the coin card listens (events.rs)
                             let coins = party.peek().clone().map(|p| p.coins).unwrap_or(0);
-                            crate::coin_burst::show(coins, "Shelf complete");
+                            if coins > 0 {
+                                crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: coins, why: "shelf" });
+                            }
                         }
                     }
                 } else {
@@ -197,7 +201,9 @@ pub fn ShelfParty() -> Element {
         if now < READY_AT {
             if now < COIN_AT {
                 let coins = party.peek().clone().map(|p| p.coins).unwrap_or(0);
-                crate::coin_burst::show(coins, "Shelf complete");
+                if coins > 0 {
+                    crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: coins, why: "shelf" });
+                }
             }
             step.set(READY_AT);
         } else {
@@ -229,22 +235,31 @@ pub fn ShelfParty() -> Element {
                 }
             }
             for (i , style) in sparks {
-                span { key: "{i}", style: style }
+                span { key: "{i}", style }
             }
 
             // the system panel
             div { class: panel, style: panel_style,
                 for (k , corner) in CORNERS.iter().enumerate() {
-                    span { key: "c{k}", class: format!("absolute size-5 border-amber-300 {corner}") }
+                    span {
+                        key: "c{k}",
+                        class: format!("absolute size-5 border-amber-300 {corner}"),
+                    }
                 }
-                span { class: "text-[10px] font-semibold uppercase tracking-[0.4em] text-sky-300/80", {theme.t("Vault")} }
+                span { class: "text-[10px] font-semibold uppercase tracking-[0.4em] text-sky-300/80",
+                    {theme.t("Vault")}
+                }
                 span {
                     class: "text-2xl font-black uppercase text-sky-100",
                     style: "animation: sp-letters 0.9s ease-out 0.7s both; text-shadow: 0 0 14px rgba(125,211,252,0.9);",
                     "{title}"
                 }
                 span { class: "h-px w-40 bg-gradient-to-r from-transparent via-sky-300 to-transparent" }
-                span { class: "text-lg font-bold text-white", style: "animation: sp-up 0.6s ease-out 1.1s both;", "{tier_line}" }
+                span {
+                    class: "text-lg font-bold text-white",
+                    style: "animation: sp-up 0.6s ease-out 1.1s both;",
+                    "{tier_line}"
+                }
                 span {
                     class: "flex items-center gap-2 text-base font-extrabold text-amber-300",
                     style: "animation: sp-up 0.6s ease-out 1.3s both; text-shadow: 0 0 12px rgba(250,204,21,0.8);",
@@ -268,18 +283,27 @@ pub fn ShelfParty() -> Element {
                             div {
                                 key: "s{k}",
                                 class: "absolute inset-0 border border-sky-400/70 bg-slate-900/90 flex items-center justify-center",
-                                style: format!("transform: rotate({rot}deg) translateX({}px); box-shadow: 0 0 16px rgba(56,189,248,0.5); transition: transform 0.6s ease-out;", rot * 3),
+                                style: format!(
+                                    "transform: rotate({rot}deg) translateX({}px); box-shadow: 0 0 16px rgba(56,189,248,0.5); transition: transform 0.6s ease-out;",
+                                    rot * 3,
+                                ),
                                 Library { class: "size-8 text-sky-300" }
                             }
                         }
                     }
                     if let Some(n) = next_line {
-                        span { class: "text-xl font-extrabold text-white", style: "text-shadow: 0 0 14px rgba(125,211,252,0.9);", "{n}" }
+                        span {
+                            class: "text-xl font-extrabold text-white",
+                            style: "text-shadow: 0 0 14px rgba(125,211,252,0.9);",
+                            "{n}"
+                        }
                     }
                 }
             }
             if ready {
-                p { class: "absolute bottom-10 text-xs font-bold uppercase tracking-[0.3em] text-sky-200 animate-pulse", {theme.t("Tap to continue")} }
+                p { class: "absolute bottom-10 text-xs font-bold uppercase tracking-[0.3em] text-sky-200 animate-pulse",
+                    {theme.t("Tap to continue")}
+                }
             }
         }
     }

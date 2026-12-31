@@ -1,3 +1,4 @@
+// src/read_aloud.rs
 //! Reading a chapter aloud, and coins for reading.
 //!
 //! `ReadAloud` goes through a chapter one sentence at a time: say it, it
@@ -13,6 +14,9 @@
 //! chance of a lucky ×3, so it never feels like a fixed wage. Higher levels
 //! pay more but need better accuracy (A1 75%, A2 80%, B1 85%, B2+ 90%).
 //! Opening, finishing or listening to a chapter pays nothing.
+//!
+//! Payouts are announced on the bus (`events::AppEvent::CoinsEarned`): the
+//! coin card listens (coin_burst.rs).
 
 use std::sync::OnceLock;
 
@@ -200,32 +204,54 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
         let (bonus_coins, bonus_lucky) = if bonus_due { bonus } else { (0, false) };
         let finish = move |_: MouseEvent| {
             let paid = store::write(|tx| pay_once(tx, "chapter", &chapter, bonus_coins)).unwrap_or(0);
-            crate::coin_burst::show(paid, "Chapter bonus");
+            if paid > 0 {
+                // announced on the bus: the coin card listens (events.rs)
+                crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: paid, why: "read_chapter" });
+            }
             on_close.call(earned + paid);
         };
         let line = theme.t("{g} of {n} sentences passed").replace("{g}", &passed_now.to_string()).replace("{n}", &total.to_string());
         let need = ((total as f32 * rule.chapter_share).ceil() as u32).to_string();
         let value = if bonus_due { format!("+{} · {} +{}", earned, theme.t("bonus"), bonus_coins) } else { format!("+{earned}") };
         return rsx! {
-            div { class: format!("fixed inset-0 z-[60] flex items-center justify-center p-6 {} {}", theme.bg(), theme.text()),
+            div {
+                class: format!(
+                    "fixed inset-0 z-[60] flex items-center justify-center p-6 {} {}",
+                    theme.bg(),
+                    theme.text(),
+                ),
                 div { class: "w-full max-w-md flex flex-col items-center gap-4 text-center",
                     p { class: "text-3xl font-extrabold", {theme.t("Chapter read aloud!")} }
                     p { class: theme.muted(), "{line}" }
                     if bonus_lucky {
-                        p { class: format!("text-lg font-extrabold {}", theme.tone(Tone::Gold).fg), {theme.t("Lucky bonus! ×3")} }
+                        p { class: format!("text-lg font-extrabold {}", theme.tone(Tone::Gold).fg),
+                            {theme.t("Lucky bonus! ×3")}
+                        }
                     }
                     if !bonus_due {
                         p { class: format!("text-sm {}", theme.muted()),
-                            {theme.t("Pass {k} of {n} sentences for the chapter bonus.").replace("{k}", &need).replace("{n}", &total.to_string())}
+                            {
+                                theme
+                                    .t("Pass {k} of {n} sentences for the chapter bonus.")
+                                    .replace("{k}", &need)
+                                    .replace("{n}", &total.to_string())
+                            }
                         }
                     }
                     Pill {
                         label: "",
                         value,
-                        icon: rsx! { Coins { class: "size-4" } },
+                        icon: rsx! {
+                            Coins { class: "size-4" }
+                        },
                         tone: Tone::Gold,
                     }
-                    Button { label: theme.t("Done"), tone: Tone::Green, full_width: true, onclick: finish }
+                    Button {
+                        label: theme.t("Done"),
+                        tone: Tone::Green,
+                        full_width: true,
+                        onclick: finish,
+                    }
                 }
             }
         };
@@ -271,7 +297,13 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                     .unwrap_or(0);
                     coins.set(coins() + paid);
                     lucky.set(paid > 0 && was_lucky);
-                    crate::coin_burst::show(paid, if was_lucky { "Lucky! ×3 coins" } else { "Read aloud" });
+                    // announced on the bus: the coin card listens (events.rs)
+                    if paid > 0 {
+                        crate::events::emit(crate::events::AppEvent::CoinsEarned {
+                            amount: paid,
+                            why: if was_lucky { "lucky" } else { "read_aloud" },
+                        });
+                    }
                     crate::sfx::play(if good { crate::sfx::Cue::Correct } else { crate::sfx::Cue::Tap });
                     if first_pass {
                         counted.set(true);
@@ -368,7 +400,11 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
     } else {
         theme.t("Read it aloud")
     };
-    let mic_icon = if recording { rsx! { Square { class: "size-5" } } } else { rsx! { Mic { class: "size-5" } } };
+    let mic_icon = if recording { rsx! {
+        Square { class: "size-5" }
+    } } else { rsx! {
+        Mic { class: "size-5" }
+    } };
     let mic_tone = if recording { Tone::Coral } else { Tone::Green };
     let can_move_on = passed || tries() >= 3;
     let next_label = if passed { theme.t("Next sentence") } else { theme.t("Skip for now") };
@@ -380,13 +416,27 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                 span { class: format!("text-sm {}", theme.muted()), "{kicker}" }
                 div { class: "flex items-center gap-3",
                     if earned > 0 {
-                        Pill { label: "", value: format!("+{earned}"), icon: rsx! { Coins { class: "size-3.5" } }, tone: Tone::Gold, size: Size::Sm }
+                        Pill {
+                            label: "",
+                            value: format!("+{earned}"),
+                            icon: rsx! {
+                                Coins { class: "size-3.5" }
+                            },
+                            tone: Tone::Gold,
+                            size: Size::Sm,
+                        }
                     }
-                    button { class: "p-1", onclick: closing, X { class: "size-5" } }
+                    button { class: "p-1", onclick: closing,
+                        X { class: "size-5" }
+                    }
                 }
             }
             div { class: "px-5 pt-6 pb-28 max-w-md mx-auto flex flex-col gap-5",
-                Progress { value: index() as f32, max: total as f32, tone: Tone::Green }
+                Progress {
+                    value: index() as f32,
+                    max: total as f32,
+                    tone: Tone::Green,
+                }
                 if !ready {
                     Card {
                         tone: Tone::Green,
@@ -398,12 +448,14 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                 }
                 div { class: "flex flex-wrap justify-center gap-2 text-center pt-4",
                     for (i , word , class) in words {
-                        span { key: "{i}", class: class, "{word}" }
+                        span { key: "{i}", class, "{word}" }
                     }
                 }
                 div { class: "flex justify-center",
                     Button {
-                        icon: rsx! { Volume2 { class: "size-5" } },
+                        icon: rsx! {
+                            Volume2 { class: "size-5" }
+                        },
                         label: theme.t("Hear it"),
                         variant: ButtonVariant::Outline,
                         tone: Tone::Blue,
@@ -414,7 +466,11 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                 if recording {
                     div { class: "flex items-center gap-[3px] h-12",
                         for (i , pct) in level_bars {
-                            div { key: "{i}", class: format!("flex-1 rounded-full {}", theme.tone(Tone::Coral).fill), style: "height: {pct}%" }
+                            div {
+                                key: "{i}",
+                                class: format!("flex-1 rounded-full {}", theme.tone(Tone::Coral).fill),
+                                style: "height: {pct}%",
+                            }
                         }
                     }
                 }
@@ -422,20 +478,37 @@ pub fn ReadAloud(chapter_id: String, text: String, on_close: EventHandler<u32>) 
                     p { class: "text-center text-4xl font-extrabold", "{a}" }
                 }
                 if lucky() {
-                    p { class: format!("text-center font-extrabold {}", theme.tone(Tone::Gold).fg), {theme.t("Lucky! ×3 coins")} }
+                    p { class: format!("text-center font-extrabold {}", theme.tone(Tone::Gold).fg),
+                        {theme.t("Lucky! ×3 coins")}
+                    }
                 }
                 if practice_only {
                     p { class: format!("text-center text-xs {}", theme.muted()),
-                        {theme.t("You've already earned coins for this chapter twice. Reading it now is for practice.")}
+                        {
+                            theme
+                                .t(
+                                    "You've already earned coins for this chapter twice. Reading it now is for practice.",
+                                )
+                        }
                     }
                 } else {
                     p { class: format!("text-center text-xs {}", theme.muted()), "{pass_line}" }
                 }
                 if let Some(e) = error() {
-                    p { class: format!("text-center text-sm {}", theme.tone(Tone::Coral).fg), "{e}" }
+                    p { class: format!("text-center text-sm {}", theme.tone(Tone::Coral).fg),
+                        "{e}"
+                    }
                 }
                 if can_move_on && !recording {
-                    Button { label: next_label, icon: rsx! { ArrowRight { class: "size-4" } }, tone: Tone::Green, full_width: true, onclick: next }
+                    Button {
+                        label: next_label,
+                        icon: rsx! {
+                            ArrowRight { class: "size-4" }
+                        },
+                        tone: Tone::Green,
+                        full_width: true,
+                        onclick: next,
+                    }
                 }
                 Button {
                     label: mic_label,

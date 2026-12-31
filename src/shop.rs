@@ -1,3 +1,4 @@
+// src/shop.rs
 //! Batch 2: living prices, paying for generation, cooldowns, watch time,
 //! Minute boxes, selling minutes, betting. Coins only: nothing here touches
 //! real money, and coins can only be earned.
@@ -397,7 +398,12 @@ pub fn PayButton(item: Item, #[props(into)] label: String, tone: Tone, on_paid: 
     rsx! {
         div { class: "flex flex-col gap-1.5 w-full",
             if let Some(left) = rest {
-                div { class: format!("rounded-2xl p-3 flex flex-col gap-2 border {} {}", theme.surface(), theme.line()),
+                div {
+                    class: format!(
+                        "rounded-2xl p-3 flex flex-col gap-2 border {} {}",
+                        theme.surface(),
+                        theme.line(),
+                    ),
                     div { class: "flex items-center gap-2 font-semibold",
                         Clock { class: "size-4" }
                         {theme.t("Resting · {t}").replace("{t}", &clock_text(left))}
@@ -406,7 +412,9 @@ pub fn PayButton(item: Item, #[props(into)] label: String, tone: Tone, on_paid: 
                         {theme.t("Meanwhile: watch an episode, play a song or practise a round.")}
                     }
                     Button {
-                        label: theme.t("Skip the rest · {p} coins").replace("{p}", &(q.price.max(1) * 2).to_string()),
+                        label: theme
+                            .t("Skip the rest · {p} coins")
+                            .replace("{p}", &(q.price.max(1) * 2).to_string()),
                         variant: ButtonVariant::Outline,
                         tone,
                         size: Size::Sm,
@@ -417,7 +425,9 @@ pub fn PayButton(item: Item, #[props(into)] label: String, tone: Tone, on_paid: 
             } else {
                 Button {
                     label: format!("{label} · {price_line}"),
-                    icon: rsx! { Coins { class: "size-4" } },
+                    icon: rsx! {
+                        Coins { class: "size-4" }
+                    },
                     tone,
                     full_width: true,
                     disabled,
@@ -425,7 +435,9 @@ pub fn PayButton(item: Item, #[props(into)] label: String, tone: Tone, on_paid: 
                 }
             }
             if let Some(b) = badge {
-                span { class: "self-center text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300", "{b}" }
+                span { class: "self-center text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300",
+                    "{b}"
+                }
             }
             if let Some(p) = problem() {
                 p { class: "text-xs text-red-400 text-center", "{p}" }
@@ -779,17 +791,48 @@ pub fn WatchGate(video_id: String, minute: u32, total: u32, on_unlocked: EventHa
             p { class: "text-xs opacity-80", "{rate_line}" }
             div { class: "flex flex-col gap-1.5 w-full max-w-xs",
                 if st.free_left > 0 {
-                    Button { label: free_label, tone: Tone::Green, size: Size::Sm, full_width: true, onclick: move |_| go(ten.max(1), PayWith::Free) }
+                    Button {
+                        label: free_label,
+                        tone: Tone::Green,
+                        size: Size::Sm,
+                        full_width: true,
+                        onclick: move |_| go(ten.max(1), PayWith::Free),
+                    }
                 }
                 if st.bag > 0 {
-                    Button { label: bag_label, tone: Tone::Blue, size: Size::Sm, full_width: true, onclick: move |_| go(ten.max(1), PayWith::Bag) }
+                    Button {
+                        label: bag_label,
+                        tone: Tone::Blue,
+                        size: Size::Sm,
+                        full_width: true,
+                        onclick: move |_| go(ten.max(1), PayWith::Bag),
+                    }
                 }
                 if st.tokens > 0 {
-                    Button { label: token_label, tone: Tone::Purple, size: Size::Sm, full_width: true, onclick: move |_| go(total, PayWith::Token) }
+                    Button {
+                        label: token_label,
+                        tone: Tone::Purple,
+                        size: Size::Sm,
+                        full_width: true,
+                        onclick: move |_| go(total, PayWith::Token),
+                    }
                 }
-                Button { label: ten_label, tone: Tone::Gold, size: Size::Sm, full_width: true, onclick: move |_| go(ten.max(1), PayWith::Coins) }
+                Button {
+                    label: ten_label,
+                    tone: Tone::Gold,
+                    size: Size::Sm,
+                    full_width: true,
+                    onclick: move |_| go(ten.max(1), PayWith::Coins),
+                }
                 if locked_left > ten {
-                    Button { label: all_label, variant: ButtonVariant::Outline, tone: Tone::Gold, size: Size::Sm, full_width: true, onclick: move |_| go(total, PayWith::Coins) }
+                    Button {
+                        label: all_label,
+                        variant: ButtonVariant::Outline,
+                        tone: Tone::Gold,
+                        size: Size::Sm,
+                        full_width: true,
+                        onclick: move |_| go(total, PayWith::Coins),
+                    }
                 }
             }
             if let Some(p) = problem() {
@@ -837,7 +880,9 @@ pub fn MinuteShop() -> Element {
                 Clock { class: "size-5 text-amber-300" }
                 span { class: "font-bold flex-1", {theme.t("Watch time")} }
                 if day75 {
-                    span { class: "text-[11px] font-bold px-2 py-0.5 rounded-full bg-green-500/25 text-green-300", {theme.t("75% sell-back day!")} }
+                    span { class: "text-[11px] font-bold px-2 py-0.5 rounded-full bg-green-500/25 text-green-300",
+                        {theme.t("75% sell-back day!")}
+                    }
                 }
             }
             p { class: format!("text-xs {}", theme.muted()), "{bag_line}" }
@@ -849,7 +894,9 @@ pub fn MinuteShop() -> Element {
             div { class: "grid grid-cols-2 gap-2",
                 Button {
                     label: box_label,
-                    icon: rsx! { Package { class: "size-4" } },
+                    icon: rsx! {
+                        Package { class: "size-4" }
+                    },
                     tone: Tone::Gold,
                     size: Size::Sm,
                     disabled: have < box_q.price,
@@ -863,14 +910,20 @@ pub fn MinuteShop() -> Element {
                 }
                 Button {
                     label: theme.t("Open a Minute box"),
-                    icon: rsx! { Gift { class: "size-4" } },
+                    icon: rsx! {
+                        Gift { class: "size-4" }
+                    },
                     tone: Tone::Pink,
                     size: Size::Sm,
                     disabled: boxes == 0,
                     onclick: move |_| {
                         let line = match open_minute_box() {
-                            Some(MinutePrize::Minutes(m)) => theme.t("+{m} minutes!").replace("{m}", &m.to_string()),
-                            Some(MinutePrize::Episode) => theme.t("JACKPOT: a whole episode unlock!").to_string(),
+                            Some(MinutePrize::Minutes(m)) => {
+                                theme.t("+{m} minutes!").replace("{m}", &m.to_string())
+                            }
+                            Some(MinutePrize::Episode) => {
+                                theme.t("JACKPOT: a whole episode unlock!").to_string()
+                            }
                             None => String::new(),
                         };
                         crate::sfx::play(crate::sfx::Cue::Reveal);
@@ -891,7 +944,12 @@ pub fn MinuteShop() -> Element {
                             }
                             tick.set(tick() + 1);
                         },
-                        {theme.t("{m} min · {p}").replace("{m}", &m.to_string()).replace("{p}", &p.to_string())}
+                        {
+                            theme
+                                .t("{m} min · {p}")
+                                .replace("{m}", &m.to_string())
+                                .replace("{p}", &p.to_string())
+                        }
                     }
                 }
             }
@@ -1143,7 +1201,11 @@ pub fn BetCard(game_name: Option<String>, on_roulette: EventHandler<u32>, on_pla
     let play_label = theme.t("Continue previous game: {g}").replace("{g}", game_name.as_deref().unwrap_or(""));
     let waiting_line = theme.t("Your roulette bet is waiting on {g}. Play anything else meanwhile: only a round of {g} settles it.").replace("{g}", game_name.as_deref().unwrap_or(""));
     rsx! {
-        div { class: format!("rounded-2xl p-3 flex flex-col gap-2 border border-amber-400/30 {}", theme.surface()),
+        div {
+            class: format!(
+                "rounded-2xl p-3 flex flex-col gap-2 border border-amber-400/30 {}",
+                theme.surface(),
+            ),
             div { class: "flex items-center gap-2",
                 Flame { class: "size-4 text-amber-400" }
                 span { class: "font-bold text-sm flex-1", {theme.t("Feeling lucky?")} }
@@ -1152,7 +1214,9 @@ pub fn BetCard(game_name: Option<String>, on_roulette: EventHandler<u32>, on_pla
             if riding_roulette {
                 Button {
                     label: play_label,
-                    icon: rsx! { Zap { class: "size-4" } },
+                    icon: rsx! {
+                        Zap { class: "size-4" }
+                    },
                     tone: Tone::Gold,
                     size: Size::Sm,
                     full_width: true,
@@ -1178,7 +1242,9 @@ pub fn BetCard(game_name: Option<String>, on_roulette: EventHandler<u32>, on_pla
                     // the one we want you to take: big and gold
                     Button {
                         label: spin_label,
-                        icon: rsx! { Flame { class: "size-4" } },
+                        icon: rsx! {
+                            Flame { class: "size-4" }
+                        },
                         tone: Tone::Gold,
                         size: Size::Sm,
                         full_width: true,
@@ -1201,6 +1267,32 @@ pub fn BetCard(game_name: Option<String>, on_roulette: EventHandler<u32>, on_pla
             }
         }
     }
+}
+
+// ---------- TEMPORARY: test coins (dev_tools.rs) ----------
+// Remove with dev_tools.rs before release (REVISIT.md).
+
+/// Hand the wallet some coins for testing: logged in the ledger like any
+/// other coins, and announced on the bus (why "test"), so the coin card plays.
+pub fn test_give_coins(amount: u32) {
+    let before = wallet();
+    store::write(|tx| give(tx, amount, "drop", "test", ""));
+    announce(before, "test");
+}
+
+/// Set the wallet back to zero for testing: the coins are taken back through
+/// the ledger.
+pub fn test_reset_coins() {
+    let before = wallet();
+    store::write(|tx| {
+        let have = coins(tx);
+        if have == 0 {
+            return Ok(());
+        }
+        take(tx, have, "buy", "test", "reset")?;
+        Ok(())
+    });
+    announce(before, "test_reset");
 }
 
 #[cfg(test)]

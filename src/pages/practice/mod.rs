@@ -1,5 +1,5 @@
 mod sing_page; pub use sing_page::*;
-mod speak_page; pub use speak_page::*;
+mod pronounce_page; pub use pronounce_page::*;
 mod match_page; pub use match_page::*;
 mod memory_page; pub use memory_page::*;
 mod reward; pub use reward::*;
@@ -9,3 +9,4 @@ mod build_page; pub use build_page::*;
 mod gap_page; pub use gap_page::*;
 mod odd_page; pub use odd_page::*;
 mod story_order_page; pub use story_order_page::*;
+mod speak_page; pub use speak_page::*;

@@ -1,3 +1,4 @@
+// src/coin_burst.rs
 //! The coin celebration: whenever coins come in (a round, reading aloud,
 //! selling something back…), a violet card rises over the screen and the number
 //! counts up from 0, fast at first and slowing to a stop, with coins popping
@@ -7,6 +8,12 @@
 //!
 //! Call `coin_burst::show(amount, "Round complete")` anywhere; `CoinBurst`,
 //! mounted once in App, plays it. Several in a row add up into one.
+//!
+//! Coins announced on the bus (`events::AppEvent::CoinsEarned`) get their card
+//! here too: `label_for` gives the card's words for the event's `why`.
+//! Market sell-backs, shelf rewards and reading aloud use the bus; anything
+//! still calling `show` directly will move over one step at a time
+//! (ARCHITECTURE-PLAN.md).
 
 use dioxus::prelude::*;
 use icons::Coins;
@@ -27,6 +34,12 @@ pub fn label_for(why: &str) -> Option<&'static str> {
         "lucky" => Some("Lucky! ×3 coins"),
         "great" => Some("Great round!"),
         "round" => Some("Round complete"),
+        "sell" => Some("Sold back"),
+        "shelf" => Some("Shelf complete"),
+        "read_aloud" => Some("Read aloud"),
+        "read_chapter" => Some("Chapter bonus"),
+        // TEMPORARY: test coins from dev_tools.rs (remove before release)
+        "test" => Some("Test coins"),
         _ => None,
     }
 }
@@ -176,13 +189,26 @@ pub fn CoinBurst() -> Element {
             },
             div { class: card,
                 for (i , style) in sparks {
-                    span { key: "{i}", class: "animate-bounce text-amber-300", style: style, Coins { class: "size-5" } }
+                    span {
+                        key: "{i}",
+                        class: "animate-bounce text-amber-300",
+                        style,
+                        Coins { class: "size-5" }
+                    }
                 }
-                span { class: "animate-pulse text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.8)]", Coins { class: "size-12" } }
-                span { class: "text-5xl font-extrabold tabular-nums text-white drop-shadow-[0_0_14px_rgba(251,191,36,0.75)]", "+{shown}" }
-                span { class: if lucky { "text-sm font-bold uppercase tracking-widest text-pink-200" } else { "text-sm font-semibold text-violet-200" }, "{label_text}" }
+                span { class: "animate-pulse text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.8)]",
+                    Coins { class: "size-12" }
+                }
+                span { class: "text-5xl font-extrabold tabular-nums text-white drop-shadow-[0_0_14px_rgba(251,191,36,0.75)]",
+                    "+{shown}"
+                }
+                span { class: if lucky { "text-sm font-bold uppercase tracking-widest text-pink-200" } else { "text-sm font-semibold text-violet-200" },
+                    "{label_text}"
+                }
                 if tap_hint {
-                    span { class: "pt-2 text-[10px] font-bold uppercase tracking-[0.3em] animate-pulse text-pink-100", {theme.t("Tap to continue")} }
+                    span { class: "pt-2 text-[10px] font-bold uppercase tracking-[0.3em] animate-pulse text-pink-100",
+                        {theme.t("Tap to continue")}
+                    }
                 }
             }
         }
@@ -202,5 +228,16 @@ mod tests {
         assert!(eased(100, FRAMES - 3) - eased(100, FRAMES - 6) < eased(100, 6) - eased(100, 3));
         assert!(waits_for_tap("Lucky! ×3 coins"));
         assert!(!waits_for_tap("Round complete"));
+    }
+
+    #[test]
+    fn bus_whys_map_to_card_labels() {
+        assert_eq!(label_for("round"), Some("Round complete"));
+        assert_eq!(label_for("sell"), Some("Sold back"));
+        assert_eq!(label_for("shelf"), Some("Shelf complete"));
+        assert_eq!(label_for("read_aloud"), Some("Read aloud"));
+        assert_eq!(label_for("read_chapter"), Some("Chapter bonus"));
+        assert_eq!(label_for("test"), Some("Test coins"));
+        assert_eq!(label_for("something-else"), None);
     }
 }

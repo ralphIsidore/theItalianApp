@@ -1,3 +1,4 @@
+// src/screens/market/marketScreen.rs
 //! The Market tab: what the merchant wants today, your bag, selling, and the shop.
 //! All text is English here; the Italian comes from data/strings/it.json.
 
@@ -35,9 +36,15 @@ fn kind_tone(kind: &str) -> Tone {
 
 fn kind_icon(kind: &str) -> Element {
     match kind {
-        "object" => rsx! { Package { class: "size-5" } },
-        "scroll" => rsx! { ScrollText { class: "size-5" } },
-        _ => rsx! { Zap { class: "size-5" } },
+        "object" => rsx! {
+            Package { class: "size-5" }
+        },
+        "scroll" => rsx! {
+            ScrollText { class: "size-5" }
+        },
+        _ => rsx! {
+            Zap { class: "size-5" }
+        },
     }
 }
 
@@ -57,15 +64,33 @@ const SHOP_SECTIONS: [(&str, &str, Tone); 9] = [
 
 fn shop_icon(category: &str) -> Element {
     match category {
-        "lootBox" => rsx! { Gift { class: "size-5" } },
-        "extraGeneration" => rsx! { Sparkles { class: "size-5" } },
-        "lifeline" => rsx! { LifeBuoy { class: "size-5" } },
-        "voice" => rsx! { Mic { class: "size-5" } },
-        "theme" => rsx! { Palette { class: "size-5" } },
-        "aura" => rsx! { Sparkles { class: "size-5" } },
-        "shelf_style" => rsx! { Library { class: "size-5" } },
-        "phrase_pack" => rsx! { BookOpen { class: "size-5" } },
-        _ => rsx! { BookMarked { class: "size-5" } },
+        "lootBox" => rsx! {
+            Gift { class: "size-5" }
+        },
+        "extraGeneration" => rsx! {
+            Sparkles { class: "size-5" }
+        },
+        "lifeline" => rsx! {
+            LifeBuoy { class: "size-5" }
+        },
+        "voice" => rsx! {
+            Mic { class: "size-5" }
+        },
+        "theme" => rsx! {
+            Palette { class: "size-5" }
+        },
+        "aura" => rsx! {
+            Sparkles { class: "size-5" }
+        },
+        "shelf_style" => rsx! {
+            Library { class: "size-5" }
+        },
+        "phrase_pack" => rsx! {
+            BookOpen { class: "size-5" }
+        },
+        _ => rsx! {
+            BookMarked { class: "size-5" }
+        },
     }
 }
 
@@ -148,7 +173,8 @@ pub fn MarketScreen() -> Element {
         if let Some(item) = key.strip_prefix("sell:") {
             let paid = store::write(|tx| data::sell_back(tx, item)).unwrap_or(0);
             if paid > 0 {
-                crate::coin_burst::show(paid, "Sold back");
+                // announced on the bus: the coin card listens (events.rs)
+                crate::events::emit(crate::events::AppEvent::CoinsEarned { amount: paid, why: "sell" });
                 flash.set(Some(theme.t("Sold back for {n} coins").replace("{n}", &paid.to_string())));
             }
             refresh_palette();
@@ -195,7 +221,9 @@ pub fn MarketScreen() -> Element {
                     Pill {
                         label: "",
                         value: coins.to_string(),
-                        icon: rsx! { Coins { class: "size-3.5" } },
+                        icon: rsx! {
+                            Coins { class: "size-3.5" }
+                        },
                         tone: Tone::Gold,
                     }
                 },
@@ -205,7 +233,9 @@ pub fn MarketScreen() -> Element {
                 Card {
                     tone: Tone::Coral,
                     variant: CardVariant::Tinted,
-                    icon: rsx! { Flame { class: "size-5" } },
+                    icon: rsx! {
+                        Flame { class: "size-5" }
+                    },
                     kicker: theme.t("Hot today"),
                     subtitle: hot_subtitle,
                     if !hot.is_empty() {
@@ -224,32 +254,30 @@ pub fn MarketScreen() -> Element {
             }
 
             // watch time: Minute boxes, minute packs, selling minutes (shop.rs)
-            div { class: "px-4 pb-4",
-                crate::shop::MinuteShop {}
-            }
+            div { class: "px-4 pb-4", crate::shop::MinuteShop {} }
 
             TopTabs { tabs: tabs(), active: tab }
 
             div { class: "px-4 pt-4 flex flex-col gap-4",
-                {match tab() {
-                    0 => rsx! { BagView { items: bag } },
-                    1 => rsx! {
-                        SellView {
-                            items: bag,
-                            on_sell: sell,
-                            on_sell_all: sell_all,
-                        }
-                    },
-                    _ => rsx! {
-                        ShopView {
-                            items: market.shop.read().clone(),
-                            wishes: market.wishes.read().clone(),
-                            coins,
-                            on_buy: buy,
-                            on_pin: pin,
-                        }
-                    },
-                }}
+                {
+                    match tab() {
+                        0 => rsx! {
+                            BagView { items: bag }
+                        },
+                        1 => rsx! {
+                            SellView { items: bag, on_sell: sell, on_sell_all: sell_all }
+                        },
+                        _ => rsx! {
+                            ShopView {
+                                items: market.shop.read().clone(),
+                                wishes: market.wishes.read().clone(),
+                                coins,
+                                on_buy: buy,
+                                on_pin: pin,
+                            }
+                        },
+                    }
+                }
             }
 
             if let Some(line) = flash() {
@@ -258,7 +286,9 @@ pub fn MarketScreen() -> Element {
                         tone: Tone::Gold,
                         variant: CardVariant::Tinted,
                         size: Size::Sm,
-                        icon: rsx! { Check { class: "size-5" } },
+                        icon: rsx! {
+                            Check { class: "size-5" }
+                        },
                         title: line,
                         on_dismiss: move |_| flash.set(None),
                     }
@@ -277,7 +307,9 @@ fn BagView(items: Vec<InventoryItem>) -> Element {
     if items.is_empty() {
         return rsx! {
             Card {
-                icon: rsx! { ShoppingBag { class: "size-5" } },
+                icon: rsx! {
+                    ShoppingBag { class: "size-5" }
+                },
                 title: theme.t("Your bag is empty"),
                 subtitle: theme.t("Mastered words drop items when you practise them. Sell them here."),
             }
@@ -289,10 +321,16 @@ fn BagView(items: Vec<InventoryItem>) -> Element {
     rsx! {
         div { class: "flex items-baseline justify-between",
             span { class: format!("text-sm {}", theme.muted()), {theme.t("Worth today")} }
-            span { class: format!("text-lg font-bold {}", theme.tone(Tone::Gold).fg), {fill(theme.t("{n} coins"), worth)} }
+            span { class: format!("text-lg font-bold {}", theme.tone(Tone::Gold).fg),
+                {fill(theme.t("{n} coins"), worth)}
+            }
         }
         for kind in KINDS {
-            KindSection { kind: kind.to_string(), items: items.clone(), selling: false }
+            KindSection {
+                kind: kind.to_string(),
+                items: items.clone(),
+                selling: false,
+            }
         }
     }
 }
@@ -330,15 +368,13 @@ fn KindSection(
                         onclick: move |_| on_sell_all.call(Some(kind_for_all.clone())),
                     }
                 } else {
-                    span { class: format!("text-sm {}", theme.muted()), {fill(theme.t("{n} coins"), total)} }
+                    span { class: format!("text-sm {}", theme.muted()),
+                        {fill(theme.t("{n} coins"), total)}
+                    }
                 }
             }
             for item in stacks {
-                ItemRow {
-                    item: item.clone(),
-                    selling,
-                    on_sell,
-                }
+                ItemRow { item: item.clone(), selling, on_sell }
             }
         }
     }
@@ -351,7 +387,11 @@ fn ItemRow(item: InventoryItem, selling: bool, #[props(default)] on_sell: EventH
     let meta = format!("× {} · {}", item.quantity, fill(theme.t("{n} each"), price));
     let (k1, t1) = (item.item_kind.clone(), item.term_id.clone());
     let (k2, t2, all) = (item.item_kind.clone(), item.term_id.clone(), item.quantity);
-    let value_icon = if item.is_hot { rsx! { Flame { class: "size-3.5" } } } else { rsx! { Coins { class: "size-3.5" } } };
+    let value_icon = if item.is_hot { rsx! {
+        Flame { class: "size-3.5" }
+    } } else { rsx! {
+        Coins { class: "size-3.5" }
+    } };
     let value_tone = if item.is_hot { Tone::Coral } else { Tone::Gold };
 
     rsx! {
@@ -405,7 +445,9 @@ fn SellView(
     if items.is_empty() {
         return rsx! {
             Card {
-                icon: rsx! { HandCoins { class: "size-5" } },
+                icon: rsx! {
+                    HandCoins { class: "size-5" }
+                },
                 title: theme.t("Nothing to sell yet"),
                 subtitle: theme.t("Mastered words drop items when you practise them. Sell them here."),
             }
@@ -420,11 +462,13 @@ fn SellView(
         Card {
             tone: Tone::Gold,
             variant: CardVariant::Tinted,
-            icon: rsx! { Coins { class: "size-5" } },
+            icon: rsx! {
+                Coins { class: "size-5" }
+            },
             kicker: theme.t("Worth today"),
             title: fill(theme.t("{n} coins"), worth),
             action_label: action,
-            action_tone: action_tone,
+            action_tone,
             on_action: move |_| {
                 if confirm() {
                     confirm.set(false);
@@ -463,11 +507,15 @@ fn ShopView(
 
         section { class: "flex flex-col gap-2",
             div { class: "flex items-center gap-2",
-                span { class: theme.tone(Tone::Gold).fg, Pin { class: "size-5" } }
+                span { class: theme.tone(Tone::Gold).fg,
+                    Pin { class: "size-5" }
+                }
                 h3 { class: "font-bold", {theme.t("Wishlist")} }
             }
             if wishes.is_empty() {
-                p { class: format!("text-sm {}", theme.muted()), {theme.t("Pin things in the shop to save up for them.")} }
+                p { class: format!("text-sm {}", theme.muted()),
+                    {theme.t("Pin things in the shop to save up for them.")}
+                }
             }
             for wish in wishes {
                 WishCard { wish: wish.clone(), coins, on_buy }
@@ -535,14 +583,18 @@ fn LootBoxPanel(coins: u32, on_buy: EventHandler<String>) -> Element {
         Card {
             tone: Tone::Coral,
             variant: CardVariant::Tinted,
-            icon: rsx! { Gift { class: "size-5" } },
+            icon: rsx! {
+                Gift { class: "size-5" }
+            },
             title,
             subtitle: odds,
             div { class: "flex flex-col gap-3 mt-3",
                 if waiting > 0 {
                     Button {
                         label: theme.t("Open a box"),
-                        icon: rsx! { Gift { class: "size-4" } },
+                        icon: rsx! {
+                            Gift { class: "size-4" }
+                        },
                         tone: Tone::Coral,
                         full_width: true,
                         onclick: move |_| on_buy.call(OPEN_EARNED_BOX.to_string()),
@@ -553,14 +605,28 @@ fn LootBoxPanel(coins: u32, on_buy: EventHandler<String>) -> Element {
                 div { class: "grid grid-cols-4 gap-2",
                     for (name , is_found) in collection {
                         if is_found {
-                            div { class: format!("flex flex-col items-center gap-1 rounded-xl border-2 p-2 text-center {} {}", gold.soft, gold.border),
+                            div {
+                                class: format!(
+                                    "flex flex-col items-center gap-1 rounded-xl border-2 p-2 text-center {} {}",
+                                    gold.soft,
+                                    gold.border,
+                                ),
                                 Gift { class: "size-7" }
-                                span { class: "text-[11px] font-semibold leading-tight", "{name}" }
+                                span { class: "text-[11px] font-semibold leading-tight",
+                                    "{name}"
+                                }
                             }
                         } else {
-                            div { class: format!("relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-2 h-[72px] {} {}", theme.surface(), theme.line()),
+                            div {
+                                class: format!(
+                                    "relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-2 h-[72px] {} {}",
+                                    theme.surface(),
+                                    theme.line(),
+                                ),
                                 Package { class: format!("size-8 {}", theme.muted()) }
-                                span { class: format!("absolute top-1 right-1.5 text-xs font-extrabold {}", coral.fg), "?" }
+                                span { class: format!("absolute top-1 right-1.5 text-xs font-extrabold {}", coral.fg),
+                                    "?"
+                                }
                             }
                         }
                     }
@@ -598,7 +664,14 @@ fn WishCard(wish: WishItem, coins: u32, on_buy: EventHandler<String>) -> Element
             icon: shop_icon(&item.category),
             title: name,
             subtitle,
-            badge: rsx! { Pill { label: "", value: fill(theme.t("{n} coins"), item.price), tone: Tone::Gold, size: Size::Sm } },
+            badge: rsx! {
+                Pill {
+                    label: "",
+                    value: fill(theme.t("{n} coins"), item.price),
+                    tone: Tone::Gold,
+                    size: Size::Sm,
+                }
+            },
             div { class: "flex flex-col gap-2 mt-3",
                 Progress { value: progress, tone: Tone::Gold }
                 if let Some(line) = plan {
@@ -607,7 +680,9 @@ fn WishCard(wish: WishItem, coins: u32, on_buy: EventHandler<String>) -> Element
                 if ready && item.on_sale {
                     Button {
                         label: theme.t("Buy"),
-                        icon: rsx! { Coins { class: "size-4" } },
+                        icon: rsx! {
+                            Coins { class: "size-4" }
+                        },
                         full_width: true,
                         onclick: move |_| on_buy.call(key.clone()),
                     }
@@ -639,7 +714,13 @@ fn ShopSection(
                 h3 { class: "font-bold", {theme.t(&heading)} }
             }
             for item in items {
-                ShopRow { item: item.clone(), tone, coins, on_buy, on_pin }
+                ShopRow {
+                    item: item.clone(),
+                    tone,
+                    coins,
+                    on_buy,
+                    on_pin,
+                }
             }
         }
     }
@@ -696,7 +777,9 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
                 div { class: "flex items-center gap-2",
                     if !item.owned {
                         Button {
-                            icon: rsx! { Pin { class: "size-4" } },
+                            icon: rsx! {
+                                Pin { class: "size-4" }
+                            },
                             variant: ButtonVariant::Ghost,
                             tone: Tone::Gold,
                             size: Size::Sm,
@@ -732,13 +815,17 @@ fn ShopRow(item: ShopItem, tone: Tone, coins: u32, on_buy: EventHandler<String>,
                     } else if item.owned {
                         Pill {
                             label: owned_label,
-                            icon: rsx! { Check { class: "size-3.5" } },
+                            icon: rsx! {
+                                Check { class: "size-3.5" }
+                            },
                             tone: Tone::Green,
                         }
                     } else {
                         Button {
                             label: item.price.to_string(),
-                            icon: rsx! { Coins { class: "size-4" } },
+                            icon: rsx! {
+                                Coins { class: "size-4" }
+                            },
                             size: Size::Sm,
                             disabled: !can_buy,
                             onclick: move |_| on_buy.call(buy_key.clone()),

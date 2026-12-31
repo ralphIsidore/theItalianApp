@@ -1,3 +1,4 @@
+// src/progress.rs
 //! The mastery loop: record one practice answer and move the learner forward.
 //!
 //! A screen calls it inside a transaction:
@@ -8,6 +9,10 @@
 //! moves it to familiar or mastered (never back), unlocks phrases whose words are
 //! all known, adds stat points and XP, and refreshes the readiness of books that
 //! use any term whose status changed. Every number comes from settings.json.
+//!
+//! What it announces on the bus (events.rs), once the numbers are saved:
+//! `XpGained`, `LevelUp`, `WordStatusChanged` (the word, and any phrase it
+//! unlocked) and `TierComplete` (a shelf that turned gold).
 
 use std::sync::OnceLock;
 
@@ -133,11 +138,12 @@ fn progress_of(tx: &Transaction, term_id: &str) -> Result<Progress> {
     )
 }
 
-/// Move a term forward to `to` (never back). Returns true if it moved.
-fn promote(tx: &Transaction, term_id: &str, to: &str, via: &str, at: &str) -> Result<bool> {
+/// Move a term forward to `to` (never back). Returns the status it came from
+/// when it moved; None if it was already at `to` or higher.
+fn promote(tx: &Transaction, term_id: &str, to: &str, via: &str, at: &str) -> Result<Option<String>> {
     let current: String = tx.query_row("SELECT status FROM term_progress WHERE term_id = ?1", params![term_id], |r| r.get(0))?;
     if status_rank(to) <= status_rank(&current) {
-        return Ok(false);
+        return Ok(None);
     }
     if to == "familiar" {
         tx.execute(
@@ -153,7 +159,7 @@ fn promote(tx: &Transaction, term_id: &str, to: &str, via: &str, at: &str) -> Re
             params![via, at, term_id],
         )?;
     }
-    Ok(true)
+    Ok(Some(current))
 }
 
 /// The status a term's own numbers earn.
@@ -204,8 +210,14 @@ fn unlock_phrases(tx: &Transaction, word_id: &str, at: &str, changes: &mut Vec<(
             _ => continue,
         };
         ensure_progress(tx, &phrase, at)?;
-        if promote(tx, &phrase, to, "components", at)? {
-            changes.push((phrase, to.to_string()));
+        if let Some(from) = promote(tx, &phrase, to, "components", at)? {
+            changes.push((phrase.clone(), to.to_string()));
+            // the phrase moved up: announce it (events.rs)
+            crate::events::emit(crate::events::AppEvent::WordStatusChanged {
+                term: phrase,
+                from,
+                to: to.to_string(),
+            });
         }
     }
     Ok(())
@@ -297,8 +309,16 @@ pub fn record_answer(tx: &Transaction, answer: &Answer) -> Result<Outcome> {
     // 3. status, only forward
     let p = progress_of(tx, &answer.term_id)?;
     let earned = earned_status(&ty, &p);
-    if status_rank(earned) > status_rank(&p.status) && promote(tx, &answer.term_id, earned, "hits", &at)? {
-        out.status_changes.push((answer.term_id.clone(), earned.to_string()));
+    if status_rank(earned) > status_rank(&p.status) {
+        if let Some(from) = promote(tx, &answer.term_id, earned, "hits", &at)? {
+            out.status_changes.push((answer.term_id.clone(), earned.to_string()));
+            // the word moved up: announce it (events.rs)
+            crate::events::emit(crate::events::AppEvent::WordStatusChanged {
+                term: answer.term_id.clone(),
+                from,
+                to: earned.to_string(),
+            });
+        }
     }
 
     // 4. phrases unlocked by their words
@@ -361,9 +381,18 @@ pub fn record_answer(tx: &Transaction, answer: &Answer) -> Result<Outcome> {
         if level > start {
             tx.execute("UPDATE player SET level = ?1, xp = ?2 WHERE id = 1", params![level, have])?;
             out.player_level_up = true;
+            // the new level: announce it (events.rs)
+            crate::events::emit(crate::events::AppEvent::LevelUp { level: level as u32 });
         }
     }
     out.xp_added = xp as f32;
+    if xp > 0.0 {
+        let gained = xp.round() as u32;
+        if gained > 0 {
+            // XP gained: announce it (events.rs)
+            crate::events::emit(crate::events::AppEvent::XpGained { amount: gained });
+        }
+    }
 
     // 7. books that use a term that moved up
     for (term, _) in &out.status_changes {
@@ -554,20 +583,20 @@ pub fn mastery_reward(term_id: &str, level: Option<&str>) -> u32 {
 pub fn settle_shelves(tx: &Transaction) -> Result<u32> {
     let at = now(tx)?;
     let share = num(&economy()["shelfRewards"]["goldShare"], 0.75);
-    let done: Vec<(String, i64)> = tx
+    let done: Vec<(String, i64, i64)> = tx
         .prepare(
-            "SELECT v.id, v.total FROM v_shelf_progress v JOIN shelves s ON s.id = v.id
+            "SELECT v.id, v.total, s.tier FROM v_shelf_progress v JOIN shelves s ON s.id = v.id
              WHERE s.unlocked_at IS NOT NULL AND s.completed_at IS NULL
                AND v.total > 0 AND v.mastered + v.familiar >= 1
                AND (v.mastered + v.familiar) >= ?1 * v.total",
         )?
-        .query_map(params![share], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![share], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_>>()?;
     let rewards = &economy()["shelfRewards"];
     let per_term = num(&rewards["coinsPerTerm"], 3.0) as i64;
     let min_coins = num(&rewards["minCoins"], 10.0) as i64;
     let mut paid: i64 = 0;
-    for (shelf, total) in done {
+    for (shelf, total, tier) in done {
         let coins = (per_term * total).max(min_coins);
         tx.execute(
             "UPDATE shelves SET completed_at = ?1, reward_claimed_at = ?1 WHERE id = ?2",
@@ -584,6 +613,8 @@ pub fn settle_shelves(tx: &Transaction) -> Result<u32> {
         paid += coins;
         // queue the celebration (shelf_party.rs plays it)
         crate::shelf_party::queue(tx, &shelf, coins as u32, boxes as u32)?;
+        // the tier turned gold: announce it (events.rs)
+        crate::events::emit(crate::events::AppEvent::TierComplete { shelf, tier: tier as u32 });
     }
     // the tier after a gold one opens
     tx.execute(

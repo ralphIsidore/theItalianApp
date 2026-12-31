@@ -1,14 +1,15 @@
+// src/screens/practice/practiceScreen.rs
 //! The Practice tab: the next round at a glance, then games, pronunciation,
-//! chat and singing. Matching is playable now; the other games show as coming.
+//! chat, singing and speak. Matching is playable now; the other games show as coming.
 //! All text is English here; the Italian comes from data/strings/it.json.
 
 use dioxus::prelude::*;
-use icons::{Ban, Blocks, Check, Ear, Flame, Gamepad2, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Pencil, Play};
+use icons::{Ban, Blocks, Check, Ear, Flame, Gamepad2, Headphones, Layers, Link2, ListOrdered, MessageCircle, Mic, Music, Pencil, Play};
 
 use super::data::{self, Game, SessionMix};
 use crate::app_data::use_app_data;
 use crate::components::*;
-use crate::pages::*; // MatchGame, MemoryGame, PracticeSpeak
+use crate::pages::*; // MatchGame, MemoryGame, PracticeSpeak, SpeakPage
 use crate::store;
 
 /// Put numbers into a translated line such as "{l} learning · {n} new · about {m} min".
@@ -32,13 +33,27 @@ pub const GAMES: [(&str, &str, Tone, Game); 7] = [
 
 fn game_icon(game: Game) -> Element {
     match game {
-        Game::Matching => rsx! { Link2 { class: "size-5" } },
-        Game::Listening => rsx! { Ear { class: "size-5" } },
-        Game::Build => rsx! { Blocks { class: "size-5" } },
-        Game::Gap => rsx! { Pencil { class: "size-5" } },
-        Game::OddOne => rsx! { Ban { class: "size-5" } },
-        Game::StoryOrder => rsx! { ListOrdered { class: "size-5" } },
-        Game::Memory => rsx! { Layers { class: "size-5" } },
+        Game::Matching => rsx! {
+            Link2 { class: "size-5" }
+        },
+        Game::Listening => rsx! {
+            Ear { class: "size-5" }
+        },
+        Game::Build => rsx! {
+            Blocks { class: "size-5" }
+        },
+        Game::Gap => rsx! {
+            Pencil { class: "size-5" }
+        },
+        Game::OddOne => rsx! {
+            Ban { class: "size-5" }
+        },
+        Game::StoryOrder => rsx! {
+            ListOrdered { class: "size-5" }
+        },
+        Game::Memory => rsx! {
+            Layers { class: "size-5" }
+        },
     }
 }
 
@@ -57,13 +72,27 @@ pub fn PracticeScreen() -> Element {
         app.refresh_after_practice();
     };
     match playing() {
-        Some(Game::Matching) => return rsx! { MatchGame { on_exit: exit } },
-        Some(Game::Memory) => return rsx! { MemoryGame { on_exit: exit } },
-        Some(Game::Listening) => return rsx! { ListenGame { on_exit: exit } },
-        Some(Game::Build) => return rsx! { BuildGame { on_exit: exit } },
-        Some(Game::Gap) => return rsx! { GapGame { on_exit: exit } },
-        Some(Game::OddOne) => return rsx! { OddGame { on_exit: exit } },
-        Some(Game::StoryOrder) => return rsx! { StoryOrderGame { on_exit: exit } },
+        Some(Game::Matching) => return rsx! {
+            MatchGame { on_exit: exit }
+        },
+        Some(Game::Memory) => return rsx! {
+            MemoryGame { on_exit: exit }
+        },
+        Some(Game::Listening) => return rsx! {
+            ListenGame { on_exit: exit }
+        },
+        Some(Game::Build) => return rsx! {
+            BuildGame { on_exit: exit }
+        },
+        Some(Game::Gap) => return rsx! {
+            GapGame { on_exit: exit }
+        },
+        Some(Game::OddOne) => return rsx! {
+            OddGame { on_exit: exit }
+        },
+        Some(Game::StoryOrder) => return rsx! {
+            StoryOrderGame { on_exit: exit }
+        },
         None => {}
     }
 
@@ -101,11 +130,13 @@ pub fn PracticeScreen() -> Element {
         theme.tone(Tone::Green).border
     );
 
+    // the tab bar: an icon and a translated label for each
     let tabs = vec![
         Tab::new("Games", || rsx! { Gamepad2 { class: "size-5" } }),
         Tab::new("Pronounce", || rsx! { Mic { class: "size-5" } }),
         Tab::new("Chat", || rsx! { MessageCircle { class: "size-5" } }),
         Tab::new("Sing", || rsx! { Music { class: "size-5" } }),
+Tab::new("Speak", || rsx! { SpeakIcon { class: "size-5" } }),
     ];
 
     rsx! {
@@ -116,11 +147,15 @@ pub fn PracticeScreen() -> Element {
                 div { class: card_class,
                     div { class: "flex-1 min-w-0",
                         div { class: "text-2xl font-extrabold", "{ready_line}" }
-                        div { class: format!("text-sm {}", theme.tone(Tone::Green).fg), "{mix_line}" }
+                        div { class: format!("text-sm {}", theme.tone(Tone::Green).fg),
+                            "{mix_line}"
+                        }
                     }
                     Button {
                         label: theme.t("Start"),
-                        icon: rsx! { Play { class: "size-4" } },
+                        icon: rsx! {
+                            Play { class: "size-4" }
+                        },
                         tone: Tone::Green,
                         disabled: ready == 0,
                         onclick: move |_| start_game(next_game),
@@ -151,21 +186,32 @@ pub fn PracticeScreen() -> Element {
 
             div { class: "px-4 pt-4 flex flex-col gap-4",
                 match tab() {
-                    0 => rsx! { GameGrid { on_play: move |g: Game| start_game(g) } },
-                    1 => rsx! { PracticeSpeak {} },
+                    0 => rsx! {
+                        GameGrid { on_play: move |g: Game| start_game(g) }
+                    },
+                    1 => rsx! {
+                        PracticeSpeak {}
+                    },
                     2 => rsx! {
                         Card {
-                            icon: rsx! { MessageCircle { class: "size-5" } },
+                            icon: rsx! {
+                                MessageCircle { class: "size-5" }
+                            },
                             title: theme.t("Chat is coming soon"),
                             subtitle: theme.t("Talk with Giulia at the bar, using the words you know."),
                         }
                     },
-                    _ => rsx! {
+                    3 => rsx! {
                         Card {
-                            icon: rsx! { Music { class: "size-5" } },
+                            icon: rsx! {
+                                Music { class: "size-5" }
+                            },
                             title: theme.t("Singing is coming soon"),
                             subtitle: theme.t("Sing along to songs built from your words."),
                         }
+                    },
+                    _ => rsx! {
+                        SpeakPage {}
                     },
                 }
                 div { class: format!("flex items-center gap-2 text-xs {}", theme.muted()),
@@ -281,7 +327,12 @@ fn RouletteSpin(target: usize, on_done: EventHandler<()>) -> Element {
         .collect();
 
     rsx! {
-        div { class: format!("fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 p-6 {} {}", theme.bg(), theme.text()),
+        div {
+            class: format!(
+                "fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 p-6 {} {}",
+                theme.bg(),
+                theme.text(),
+            ),
             div { class: "flex items-center gap-2 text-amber-400",
                 Flame { class: "size-6" }
                 span { class: "text-xs font-bold tracking-widest uppercase", {theme.t("Roulette")} }
@@ -294,7 +345,9 @@ fn RouletteSpin(target: usize, on_done: EventHandler<()>) -> Element {
             if landed() {
                 p { class: "text-xl font-extrabold text-center animate-bounce", "{landed_line}" }
             } else {
-                p { class: format!("text-sm {}", theme.muted()), {theme.t("The roulette picks your game…")} }
+                p { class: format!("text-sm {}", theme.muted()),
+                    {theme.t("The roulette picks your game…")}
+                }
             }
         }
     }

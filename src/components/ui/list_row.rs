@@ -55,13 +55,21 @@ pub fn ListRow(
         Some(rsx! {
             div { class: "{cover_box}",
                 if let Some(src) = thumb_image {
-                    img { class: "size-full object-cover", src: "{src}", alt: "" }
+                    img {
+                        class: "size-full object-cover",
+                        src: "{src}",
+                        alt: "",
+                    }
                 }
             }
         })
     } else if let Some(src) = thumb_image {
         Some(rsx! {
-            img { class: "shrink-0 rounded-[10px] object-cover {thumb}", src: "{src}", alt: "" }
+            img {
+                class: "shrink-0 rounded-[10px] object-cover {thumb}",
+                src: "{src}",
+                alt: "",
+            }
         })
     } else {
         thumb_icon.map(|i| rsx! {
@@ -100,3 +108,4 @@ pub fn ListRow(
         }
     }
 }
+
