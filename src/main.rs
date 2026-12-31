@@ -18,8 +18,12 @@ mod downloads;
 mod stories;
 mod speech;
 mod speaking;
+
 mod permissions; // the microphone permission (ask, or open the app's Settings page)
 mod mic_access; // the card that asks for it
+mod live_chat;
+
+
 mod model_setup; // first launch: download the models that fit this phone
 mod vault_news; // what a new story added to the Vault (toast, "Up next")
 mod read_aloud; // reading a chapter aloud, and coins for reading
